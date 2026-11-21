@@ -8,9 +8,12 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import { sql } from "drizzle-orm";
+import { db } from "@workspace/db";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { requireAuth } from "./middlewares/auth";
+import { requireActiveSubscription } from "./middlewares/subscription";
 
 const app: Express = express();
 
@@ -95,20 +98,11 @@ app.use(
 app.get("/", (_req, res) => res.json({ status: "ok" }));
 
 // =========================================================================
-// FIX #7: Health check — sekarang cek DB
+// FIX #7: Health check — benar-benar mengetes koneksi database
 // =========================================================================
 app.get("/api/health", async (_req, res) => {
   try {
-    // Sesuaikan dengan client DB Anda.
-    // Kalau pakai Drizzle:
-    //   import { db } from "@workspace/db";
-    //   import { sql } from "drizzle-orm";
-    //   await db.execute(sql`SELECT 1`);
-    //
-    // Kalau pakai Supabase:
-    //   const { error } = await supabaseAdmin.from("_health").select("id").limit(1);
-    //   if (error) throw error;
-
+    await db.execute(sql`SELECT 1`);
     res.json({ status: "ok", timestamp: new Date().toISOString() });
   } catch (err) {
     logger.error({ err }, "health check db failed");
@@ -117,18 +111,13 @@ app.get("/api/health", async (_req, res) => {
 });
 
 // =========================================================================
-// FIX #8: Rate limiter dibagi 2 tier
-//   - /api/auth/*  → 50 req / 15 menit  (lindungi brute-force login)
-//   - /api/* lain  → 1000 req / 15 menit (user aktif tidak ke-block)
+// FIX #8: Rate limiter
+//   CATATAN: penyimpanan bawaan ada di memori per instance. Di Vercel
+//   serverless, tiap instance punya hitungan sendiri, jadi batas ini hanya
+//   perlindungan kasar. Untuk batas yang akurat, pakai store bersama
+//   (mis. Redis/Upstash).
+//   (Limiter khusus /api/auth dihapus: login lewat Supabase Auth, bukan API ini.)
 // =========================================================================
-const publicLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 50,
-  message: { error: "Terlalu banyak percobaan login. Coba lagi nanti." },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1000,
@@ -138,30 +127,18 @@ const apiLimiter = rateLimit({
 });
 
 // =========================================================================
-// FIX #9: AKTIFKAN requireAuth SECARA SELEKTIF
-//   Route publik di bawah ini tidak butuh token. Selain itu WAJIB login.
-//   ⚠️ Sesuaikan list ini dengan path asli di routes/index.ts Anda.
+// WEBHOOK LYNK.ID — publik (tanpa requireAuth); keamanannya lewat verifikasi
+// signature di dalam handler. WAJIB didaftarkan SEBELUM mount "/api" di bawah.
+// Aktifkan setelah file routes/webhook-lynk.ts dibuat.
 // =========================================================================
-const publicApiPaths = [
-  "/auth/login",
-  "/auth/register",
-  "/auth/refresh",
-  // "/auth/logout", // buka komentar kalau logout boleh tanpa token
-];
+// import lynkWebhookRouter from "./routes/webhook-lynk";
+// app.use("/api/webhooks/lynk", lynkWebhookRouter);
 
-function selectiveAuth(req: Request, res: Response, next: NextFunction) {
-  const path = req.path; // relatif terhadap mount /api
-  for (const p of publicApiPaths) {
-    if (path === p || path.startsWith(p + "/")) return next();
-  }
-  return requireAuth(req, res, next);
-}
-
-// Rate limit KETAT khusus auth
-app.use("/api/auth", publicLimiter);
-
-// Rate limit normal + auth selektif + router utama
-app.use("/api", apiLimiter, selectiveAuth, router);
+// =========================================================================
+// FIX #9: Semua route /api WAJIB login, lalu cek langganan aktif
+//   (cek langganan baru berlaku jika ENFORCE_SUBSCRIPTION=true)
+// =========================================================================
+app.use("/api", apiLimiter, requireAuth, requireActiveSubscription, router);
 
 // =========================================================================
 // FIX #10: 404 handler untuk /api
