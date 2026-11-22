@@ -14,7 +14,6 @@ export function useProducts() {
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
     try {
-      // Langsung tembak ke Supabase. RLS akan otomatis menyaring sesuai user yang login.
       const { data, error } = await supabase
         .from('products')
         .select('name, barcode, category')
@@ -65,19 +64,34 @@ export function useProducts() {
     } catch (error) { console.error(error); }
   };
 
+  // === PERBAIKAN UTAMA: FUNGSI IMPORT DENGAN BATCH (PECAH DATA) ===
   const replaceProducts = async (newProducts: Product[]) => {
     setProducts(newProducts);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user?.id) {
-        await supabase.from('products').delete().eq('user_id', session.user.id); 
-        if (newProducts.length > 0) {
-          await supabase.from('products').insert(
-            newProducts.map(p => ({ name: p.name, barcode: p.barcode, category: p.category || 'Umum', user_id: session.user.id }))
-          );
-        }
+      if (!session?.user?.id) return;
+
+      // 1. Hapus semua produk lama terlebih dahulu
+      await supabase.from('products').delete().eq('user_id', session.user.id);
+
+      // 2. Bagi data menjadi beberapa batch (misal 100 data per batch)
+      const BATCH_SIZE = 100;
+      for (let i = 0; i < newProducts.length; i += BATCH_SIZE) {
+        const batch = newProducts.slice(i, i + BATCH_SIZE).map(p => ({
+          name: p.name,
+          barcode: p.barcode,
+          category: p.category || 'Umum',
+          user_id: session.user.id
+        }));
+
+        // 3. Insert batch per batch
+        const { error } = await supabase.from('products').insert(batch);
+        if (error) throw error; // Jika ada error, hentikan proses
       }
-    } catch (error) { console.error(error); }
+    } catch (error) {
+      console.error('Gagal import produk:', error);
+      throw error; // Lemparkan error agar bisa ditangkap UI
+    }
   };
 
   return { products, addProduct, removeProduct, updateProduct, replaceProducts, isLoading };
