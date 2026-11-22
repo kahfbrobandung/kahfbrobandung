@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { Product, useProducts } from "@/hooks/useProducts";
-import { Package, Plus, Trash2, Upload, Download, Edit2, Check, X, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Package, Plus, Trash2, Upload, Download, Edit2, Check, X, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace }: ReturnType<typeof useProducts>) {
@@ -14,7 +14,9 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
   const [editName, setEditName] = useState("");
   const [editBarcode, setEditBarcode] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  
   const importInputRef = useRef<HTMLInputElement>(null);
+  const [isImporting, setIsImporting] = useState(false); // State baru untuk indikator loading
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,16 +32,18 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
     setEditingBarcode(null);
   };
 
-  // FUNGSI IMPOR JSON
+  // FUNGSI IMPOR JSON (DIPERBAIKI UNTUK DATA BESAR)
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
+      setIsImporting(true); // Mulai loading
       try {
         const text = event.target?.result as string;
         const raw = JSON.parse(text);
-        const list = Array.isArray(raw) ? raw : raw.products; // Support array langsung atau {products: []}
+        const list = Array.isArray(raw) ? raw : raw.products;
         
         if (!list || !Array.isArray(list)) throw new Error("Format JSON tidak valid.");
 
@@ -49,14 +53,18 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
           category: String(item.category || "Umum")
         })).filter((p: Product) => p.name && p.barcode);
 
-        onReplace(validated);
+        // Menunggu proses batch dari useProducts.ts selesai
+        await onReplace(validated);
+        
         toast({ title: "Sukses", description: `${validated.length} produk berhasil diimpor ke Cloud!` });
       } catch (err: any) {
-        toast({ title: "Gagal Impor", description: err.message, variant: "destructive" });
+        toast({ title: "Gagal Impor", description: err.message || "Terjadi kesalahan saat menyimpan ke database.", variant: "destructive" });
+      } finally {
+        setIsImporting(false); // Selesai loading (berhasil/gagal)
       }
     };
     reader.readAsText(file);
-    e.target.value = ''; 
+    e.target.value = ''; // Reset input agar bisa pilih file yang sama lagi
   };
 
   const handleExportCSV = () => {
@@ -85,12 +93,25 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
           
           {/* TOMBOL IMPOR JSON & EXPORT */}
           <div className="flex gap-2">
-            <button type="button" onClick={() => importInputRef.current?.click()} className="flex-1 flex items-center justify-center gap-1.5 py-2.5 border-2 border-dashed border-sky-400 bg-sky-50 rounded-lg text-xs font-bold text-sky-700 hover:bg-sky-100 transition-colors">
-              <Upload size={16} /> Impor File JSON
+            <button 
+              type="button" 
+              onClick={() => importInputRef.current?.click()} 
+              disabled={isImporting}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 border-2 border-dashed rounded-lg text-xs font-bold transition-colors ${
+                isImporting 
+                  ? 'border-slate-300 bg-slate-100 text-slate-400 cursor-not-allowed' 
+                  : 'border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100'
+              }`}
+            >
+              {isImporting ? (
+                <><Loader2 size={16} className="animate-spin" /> Memproses Data...</>
+              ) : (
+                <><Upload size={16} /> Impor File JSON</>
+              )}
             </button>
             <input ref={importInputRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImportFile} />
             
-            <button onClick={handleExportCSV} className="flex-1 flex items-center justify-center gap-1.5 py-2.5 border border-slate-200 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors">
+            <button onClick={handleExportCSV} disabled={isImporting} className="flex-1 flex items-center justify-center gap-1.5 py-2.5 border border-slate-200 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50">
               <Download size={16} /> Export CSV
             </button>
           </div>
