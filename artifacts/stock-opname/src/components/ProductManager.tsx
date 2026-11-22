@@ -16,7 +16,7 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
   const [editCategory, setEditCategory] = useState("");
   
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [isImporting, setIsImporting] = useState(false); // State baru untuk indikator loading
+  const [isImporting, setIsImporting] = useState(false); // State untuk indikator loading
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +32,7 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
     setEditingBarcode(null);
   };
 
-  // FUNGSI IMPOR JSON (DIPERBAIKI UNTUK DATA BESAR)
+  // FUNGSI IMPOR JSON (VERSI FINAL - ANTI DUPLIKAT & ANTI SPASI)
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -48,12 +48,12 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
         if (!list || !Array.isArray(list)) throw new Error("Format JSON tidak valid.");
 
         const validated: Product[] = list.map((item: any) => ({
-          name: String(item.name || item.product || ""),
-          barcode: String(item.barcode || ""),
-          category: String(item.category || "Umum")
+          name: String(item.name || item.product || "").trim(),
+          barcode: String(item.barcode || "").trim(), // <--- Membersihkan spasi
+          category: String(item.category || "Umum").trim()
         })).filter((p: Product) => p.name && p.barcode);
 
-        // Menunggu proses batch dari useProducts.ts selesai
+        // Menunggu proses batch & filter dari useProducts.ts selesai
         await onReplace(validated);
         
         toast({ title: "Sukses", description: `${validated.length} produk berhasil diimpor ke Cloud!` });
