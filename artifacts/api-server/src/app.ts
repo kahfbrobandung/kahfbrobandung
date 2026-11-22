@@ -14,6 +14,7 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 import { requireAuth } from "./middlewares/auth";
 import { requireActiveSubscription } from "./middlewares/subscription";
+import lynkWebhookRouter from "./routes/webhook-lynk"; // ← TAMBAH INI
 
 const app: Express = express();
 
@@ -112,11 +113,6 @@ app.get("/api/health", async (_req, res) => {
 
 // =========================================================================
 // FIX #8: Rate limiter
-//   CATATAN: penyimpanan bawaan ada di memori per instance. Di Vercel
-//   serverless, tiap instance punya hitungan sendiri, jadi batas ini hanya
-//   perlindungan kasar. Untuk batas yang akurat, pakai store bersama
-//   (mis. Redis/Upstash).
-//   (Limiter khusus /api/auth dihapus: login lewat Supabase Auth, bukan API ini.)
 // =========================================================================
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -127,12 +123,10 @@ const apiLimiter = rateLimit({
 });
 
 // =========================================================================
-// WEBHOOK LYNK.ID — publik (tanpa requireAuth); keamanannya lewat verifikasi
-// signature di dalam handler. WAJIB didaftarkan SEBELUM mount "/api" di bawah.
-// Aktifkan setelah file routes/webhook-lynk.ts dibuat.
+// WEBHOOK LYNK.ID — publik (tanpa requireAuth)
+// HARUS di atas mount /api yang pakai requireAuth
 // =========================================================================
-// import lynkWebhookRouter from "./routes/webhook-lynk";
-// app.use("/api/webhooks/lynk", lynkWebhookRouter);
+app.use("/api/webhooks/lynk", lynkWebhookRouter);
 
 // =========================================================================
 // FIX #9: Semua route /api WAJIB login, lalu cek langganan aktif
@@ -162,7 +156,6 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
   if (res.headersSent) return;
 
   res.status(status).json({
-    // Jangan bocorkan pesan internal di production untuk 5xx
     error:
       status >= 500 && isProd
         ? "Terjadi kesalahan di server."
