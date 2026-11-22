@@ -64,33 +64,42 @@ export function useProducts() {
     } catch (error) { console.error(error); }
   };
 
-  // === PERBAIKAN UTAMA: FUNGSI IMPORT DENGAN BATCH (PECAH DATA) ===
+  // === PERBAIKAN UTAMA: FILTER ANTI-DUPLIKAT & BATCH ===
   const replaceProducts = async (newProducts: Product[]) => {
-    setProducts(newProducts);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user?.id) return;
+      if (!session?.user?.id) throw new Error("Sesi tidak ditemukan. Silakan login ulang.");
 
-      // 1. Hapus semua produk lama terlebih dahulu
-      await supabase.from('products').delete().eq('user_id', session.user.id);
+      // 1. Hapus semua produk lama
+      const { error: delError } = await supabase.from('products').delete().eq('user_id', session.user.id);
+      if (delError) throw delError;
 
-      // 2. Bagi data menjadi beberapa batch (misal 100 data per batch)
+      // 2. Filter Anti-Duplikat (Mencegah error Unique Constraint)
+      const uniqueProducts = Array.from(
+        new Map(newProducts.map(p => [p.barcode, p])).values()
+      );
+
+      // 3. Bagi data menjadi batch dan simpan
       const BATCH_SIZE = 100;
-      for (let i = 0; i < newProducts.length; i += BATCH_SIZE) {
-        const batch = newProducts.slice(i, i + BATCH_SIZE).map(p => ({
+      for (let i = 0; i < uniqueProducts.length; i += BATCH_SIZE) {
+        const batch = uniqueProducts.slice(i, i + BATCH_SIZE).map(p => ({
           name: p.name,
           barcode: p.barcode,
           category: p.category || 'Umum',
           user_id: session.user.id
         }));
 
-        // 3. Insert batch per batch
         const { error } = await supabase.from('products').insert(batch);
-        if (error) throw error; // Jika ada error, hentikan proses
+        if (error) throw error;
       }
-    } catch (error) {
+
+      // 4. Tarik data terbaru dari database untuk memperbarui tampilan
+      await fetchProducts();
+      
+    } catch (error: any) {
       console.error('Gagal import produk:', error);
-      throw error; // Lemparkan error agar bisa ditangkap UI
+      await fetchProducts(); // Kembalikan tampilan ke kondisi sebenarnya jika gagal
+      throw error; 
     }
   };
 
