@@ -1,0 +1,252 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { useStoreName } from '@/hooks/useStoreName';
+import { useProducts } from '@/hooks/useProducts';
+import { ProductManager } from '@/components/ProductManager';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { useToast } from '@/hooks/use-toast';
+import { Box, LogOut, Package, Store, Plus, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from 'wouter';
+import { supabase } from '@/supabase';
+
+export default function Home() {
+  const [storeName, setStoreName] = useStoreName();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
+  
+  const { products, addProduct, removeProduct, updateProduct, replaceProducts } = useProducts();
+
+  const [isAddStoreOpen, setIsAddStoreOpen] = useState(false);
+  const [newStoreName, setNewStoreName] = useState('');
+  const [isAddingStore, setIsAddingStore] = useState(false);
+  const [dbStores, setDbStores] = useState<string[]>([]);
+  const [isLoadingStores, setIsLoadingStores] = useState(true);
+
+  const activeStore = storeName.trim();
+
+  // 1. AMBIL DAFTAR TOKO
+  const fetchStores = useCallback(async () => {
+    setIsLoadingStores(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user?.id) return;
+      const { data, error } = await supabase
+        .from('stores')
+        .select('name')
+        .eq('user_id', session.user.id)
+        .order('name');
+      if (error) throw error;
+      if (data) {
+        const names = data.map((s) => s.name);
+        setDbStores(names);
+        if (!storeName && names.length > 0) setStoreName(names[0]);
+      }
+    } catch (error) {
+      console.error('Gagal mengambil daftar toko:', error);
+    } finally {
+      setIsLoadingStores(false);
+    }
+  }, [storeName, setStoreName]);
+
+  useEffect(() => { fetchStores(); }, [fetchStores]);
+
+  // 2. AMBIL SALDO STOK TERAKHIR (SUDAH DIPERBAIKI TOTAL)
+  const { data: stockBalances = [], isLoading: isLoadingStocks } = useQuery({
+    queryKey: ['stockBalances', activeStore],
+    queryFn: async () => {
+      if (!activeStore) return [];
+      
+      // PERBAIKAN: Gunakan limit(1) alih-alih maybeSingle() untuk mencegah error duplikat
+      const { data: storeDataArr } = await supabase
+        .from('stores')
+        .select('id')
+        .ilike('name', activeStore)
+        .limit(1);
+        
+      const storeData = storeDataArr && storeDataArr.length > 0 ? storeDataArr[0] : null;
+      if (!storeData) return [];
+
+      // A. Ambil 50 kunjungan terakhir
+      const { data: visits } = await supabase
+        .from('stock_visits')
+        .select('id, visited_at')
+        .eq('store_id', storeData.id)
+        .order('visited_at', { ascending: false })
+        .limit(50);
+
+      if (!visits || visits.length === 0) return [];
+
+      // B. Ambil detail barangnya SECARA TERPISAH
+      const visitIds = visits.map(v => v.id);
+      const { data: lines } = await supabase
+        .from('stocktake_lines')
+        .select('visit_id, barcode, product, total_quantity')
+        .in('visit_id', visitIds);
+
+      let balances: Record<string, any> = {};
+
+      if (lines) {
+        visits.forEach((visit) => {
+          const visitLines = lines.filter(l => l.visit_id === visit.id);
+          visitLines.forEach((line) => {
+            if (!balances[line.barcode]) {
+              balances[line.barcode] = {
+                store: activeStore,
+                product: line.product,
+                barcode: line.barcode,
+                totalQuantity: line.total_quantity,
+                lastUpdated: visit.visited_at
+              };
+            }
+          });
+        });
+      }
+
+      // C. Tambahkan Barang Masuk
+      const { data: restocks } = await supabase
+        .from('stock_restocks')
+        .select('product, barcode, quantity, received_at')
+        .eq('store_id', storeData.id);
+
+      restocks?.forEach((r) => {
+        if (balances[r.barcode]) {
+          if (new Date(r.received_at) > new Date(balances[r.barcode].lastUpdated)) {
+            balances[r.barcode].totalQuantity += r.quantity;
+          }
+        } else {
+          balances[r.barcode] = {
+            store: activeStore,
+            product: r.product,
+            barcode: r.barcode,
+            totalQuantity: r.quantity,
+            lastUpdated: r.received_at
+          };
+        }
+      });
+
+      return Object.values(balances);
+    },
+    enabled: !!activeStore,
+    refetchInterval: 5000,
+  });
+
+  const handleLogout = async () => {
+    if (!window.confirm('Apakah Anda yakin ingin keluar?')) return;
+    queryClient.clear();
+    await supabase.auth.signOut();
+    setLocation('/login');
+  };
+
+  const handleAddStore = async () => {
+    if (!newStoreName.trim()) return toast({ title: 'Peringatan', description: 'Nama toko tidak boleh kosong.', variant: 'destructive' });
+    setIsAddingStore(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('Sesi tidak ditemukan');
+      const { error } = await supabase.from('stores').insert({ name: newStoreName.trim(), user_id: session.user.id });
+      if (error) throw error;
+      toast({ title: 'Sukses', description: 'Toko berhasil ditambahkan.' });
+      setIsAddStoreOpen(false); setNewStoreName(''); fetchStores();
+    } catch (error: any) {
+      toast({ title: 'Gagal', description: error.message, variant: 'destructive' });
+    } finally { setIsAddingStore(false); }
+  };
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-sky-50/50 dark:bg-slate-950 flex flex-col items-center pb-24">
+      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-12 pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
+        <div className="flex justify-between items-start mb-4">
+          <div>
+            <h1 className="text-3xl font-serif font-bold tracking-tight">Erlangga</h1>
+            <p className="text-sky-100 text-sm mt-1">Sistem Pencatatan Stok</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <button onClick={handleLogout} className="flex items-center gap-1 bg-red-500/90 hover:bg-red-600 active:scale-95 transition-all px-3 py-2 rounded-lg text-xs font-bold shadow-sm">
+              <LogOut size={14} /> Logout
+            </button>
+          </div>
+        </div>
+        
+        <div className="flex gap-2">
+          <Link href="/operasional" className="flex-1 bg-white/10 hover:bg-white/20 transition-colors rounded-xl py-2 text-center text-[10px] sm:text-xs font-semibold shadow-sm">Kunjungan SO</Link>
+          <Link href="/dashboard" className="flex-1 bg-white/10 hover:bg-white/20 transition-colors rounded-xl py-2 text-center text-[10px] sm:text-xs font-semibold shadow-sm">Laporan</Link>
+          <Link href="/subscription" className="flex-1 bg-gradient-to-r from-amber-300 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-blue-900 rounded-xl py-2 text-center text-[10px] sm:text-xs font-bold shadow-md shadow-amber-500/30">Langganan 👑</Link>
+        </div>
+      </header>
+
+      <main className="w-full max-w-md px-4 flex flex-col gap-5">
+        
+        <div className="bg-white dark:bg-slate-900 border border-sky-100 dark:border-slate-800 shadow-sm rounded-2xl p-5">
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-sky-700 dark:text-sky-500 uppercase tracking-wider flex items-center gap-1"><Box size={12} /> Toko Aktif</label>
+                <div className="flex gap-1">
+                  <select value={storeName} onChange={(e) => setStoreName(e.target.value)} disabled={isLoadingStores} className="w-full px-2 py-2 bg-sky-50 dark:bg-slate-950 border border-sky-200 dark:border-slate-800 rounded-lg text-sm font-medium focus:ring-2 focus:ring-sky-500 outline-none appearance-none">
+                    <option value="" disabled>{isLoadingStores ? 'Memuat toko...' : 'Pilih Toko...'}</option>
+                    {dbStores.map((s) => (<option key={s} value={s}>{s}</option>))}
+                  </select>
+                  <button onClick={() => setIsAddStoreOpen(true)} className="flex-none px-2 bg-sky-100 text-sky-700 hover:bg-sky-200 dark:bg-sky-900/30 dark:text-sky-400 rounded-lg flex items-center justify-center transition-colors shadow-sm" title="Tambah Toko"><Plus size={18} /></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <ProductManager 
+          products={products} 
+          onAdd={addProduct} 
+          onRemove={removeProduct} 
+          onUpdate={updateProduct} 
+          onReplace={replaceProducts} 
+        />
+
+        <section className="bg-white dark:bg-slate-900 border border-sky-100 dark:border-slate-800 shadow-sm rounded-2xl p-5">
+          <h2 className="font-serif text-lg font-bold flex items-center gap-2 mb-4 text-slate-800 dark:text-slate-100">
+            <Package size={18} className="text-sky-600" /> Stok Produk Saat Ini
+          </h2>
+          {isLoadingStocks ? (
+            <p className="text-center text-sm text-sky-500 py-4 animate-pulse">Menghubungkan ke Database...</p>
+          ) : stockBalances.length === 0 ? (
+            <p className="text-center text-sm text-sky-500 py-4">Belum ada stok barang di toko ini.</p>
+          ) : (
+            <div className="space-y-2">
+              {stockBalances.map((balance: any) => (
+                <div key={`${balance.store}-${balance.barcode}`} className="flex items-center justify-between p-3 rounded-xl border border-sky-50 dark:border-slate-800 bg-sky-50/30 dark:bg-slate-950/50">
+                  <div className="min-w-0 pr-2">
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate">{balance.product}</p>
+                    <p className="text-[11px] text-sky-500 font-mono mt-0.5">{balance.barcode}</p>
+                  </div>
+                  <span className="shrink-0 text-lg font-bold text-sky-700 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30 px-3 py-1 rounded-lg">{balance.totalQuantity}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+      </main>
+
+      {isAddStoreOpen && (
+        <div className="fixed inset-0 bg-sky-950/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in zoom-in-95">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4 border border-sky-100 dark:border-slate-800">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-lg flex items-center gap-2 text-sky-900 dark:text-sky-100"><Store size={18} /> Tambah Toko</h3>
+              <button onClick={() => setIsAddStoreOpen(false)} className="text-sky-400 hover:text-sky-600"><X size={20} /></button>
+            </div>
+            <p className="text-xs text-sky-600">Tambahkan cabang atau toko baru untuk akun Anda.</p>
+            <div>
+              <label className="text-xs font-bold text-sky-700 uppercase mb-1 block">Nama Toko</label>
+              <input type="text" value={newStoreName} onChange={(e) => setNewStoreName(e.target.value)} placeholder="Contoh: Cabang Dago" className="w-full px-3 py-2 bg-sky-50 dark:bg-slate-950 border border-sky-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-sky-500 outline-none" autoFocus />
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button onClick={() => setIsAddStoreOpen(false)} className="flex-1 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-sm font-bold hover:bg-slate-200 transition-colors">Batal</button>
+              <button onClick={handleAddStore} disabled={isAddingStore} className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-bold disabled:opacity-50 transition-colors shadow-sm">{isAddingStore ? 'Menyimpan...' : 'Simpan Toko'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
