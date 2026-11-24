@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'wouter';
 import { supabase } from '@/supabase';
 import { clearLocalUserCaches, fetchAllRows, fetchLinesForVisits, getStoreIdByName } from '@/lib/supabase-helpers';
+import { Brand } from '@/components/brand';
 
 export default function Home() {
   const [storeName, setStoreName] = useStoreName();
@@ -190,8 +191,8 @@ export default function Home() {
       <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-12 pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
         <div className="flex justify-between items-start mb-4">
           <div>
-            <h1 className="text-3xl font-serif font-bold tracking-tight">Erlangga</h1>
-            <p className="text-sky-100 text-sm mt-1">Sistem Pencatatan Stok</p>
+            <h1 className="m-0"><Brand tone="light" size={38} /></h1>
+            <p className="text-sky-100 text-sm mt-2">Catat stok toko dari HP</p>
           </div>
           <div className="flex items-center gap-2">
             <ThemeToggle />

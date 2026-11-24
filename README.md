@@ -1,6 +1,6 @@
-# Stock Opname
+# Stocku
 
-Aplikasi web untuk mencatat stok toko, kunjungan stock opname (SO), dan laporan penjualan. Bisa dipakai di HP (PWA), tetap mencatat saat offline, lalu sinkron otomatis. Dijual dengan sistem langganan lewat Lynk.id.
+Stocku adalah aplikasi web untuk mencatat stok toko, kunjungan stock opname (SO), dan laporan penjualan. Bisa dipakai di HP (PWA), tetap mencatat saat offline, lalu sinkron otomatis. Dijual dengan sistem langganan lewat Lynk.id.
 
 ## Struktur proyek
 

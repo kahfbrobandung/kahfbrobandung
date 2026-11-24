@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -68,6 +68,42 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/*
+ * Warna merek Stocku ("hijau gudang").
+ * Halaman memakai kelas sky-*, blue-*, dan indigo-*; dengan menimpa skala warnanya di sini
+ * seluruh aplikasi berganti warna tanpa mengubah tiap halaman. Ganti nilai ini untuk
+ * mengubah merek.
+ */
+@theme {
+  --color-sky-50: #effaf6;
+  --color-sky-100: #d7f4ea;
+  --color-sky-200: #b0e8d6;
+  --color-sky-300: #7dd5bd;
+  --color-sky-400: #46bb9f;
+  --color-sky-500: #1fa085;
+  --color-sky-600: #148168;
+  --color-sky-700: #126753;
+  --color-sky-800: #115344;
+  --color-sky-900: #0f4439;
+  --color-sky-950: #06271f;
+
+  --color-blue-50: #eef8f6;
+  --color-blue-100: #d3eee9;
+  --color-blue-200: #a9ddd4;
+  --color-blue-300: #74c6b9;
+  --color-blue-400: #3fa99b;
+  --color-blue-500: #1c8a7d;
+  --color-blue-600: #0f7a68;
+  --color-blue-700: #0d6154;
+  --color-blue-800: #0b4d43;
+  --color-blue-900: #093e37;
+  --color-blue-950: #04231f;
+
+  --color-indigo-600: #0f7a68;
+  --color-indigo-700: #0d6154;
+  --color-indigo-800: #0b4d43;
+}
+
 /* LIGHT MODE — Deep forest green + warm cream + gold accent */
 :root {
   color-scheme: light;
@@ -133,8 +169,8 @@
   --chart-4: 36 38% 75%;
   --chart-5: 158 18% 60%;
 
-  --app-font-sans: 'DM Sans', system-ui, sans-serif;
-  --app-font-serif: 'Fraunces', Georgia, serif;
+  --app-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --app-font-serif: 'Plus Jakarta Sans', system-ui, sans-serif; /* satu keluarga huruf untuk seluruh aplikasi */
   --app-font-mono: 'JetBrains Mono', Menlo, monospace;
   --radius: 0.75rem;
 
