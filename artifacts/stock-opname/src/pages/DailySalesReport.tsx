@@ -1,6 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Link } from "wouter";
-import { ArrowLeft, TrendingUp, PackageMinus, AlertCircle, CalendarDays, Trash2, Info } from "lucide-react";
+import { ArrowLeft, TrendingUp, PackageMinus, AlertCircle, Trash2, Info, ChevronDown } from "lucide-react";
 import { useStoreName } from "@/hooks/useStoreName";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/supabase";
@@ -11,12 +11,24 @@ type VisitData = { id: string; visited_at: string; };
 type LineData = { visit_id: string; barcode: string; product: string; total_quantity: number; };
 type RestockData = { id: string; received_at: string; barcode: string; product: string; quantity: number; };
 
+const DAYS_FIRST = 1; // awalnya hanya hari terbaru
+const DAYS_STEP = 3; // tiap "Lihat lebih banyak" menambah 3 hari sebelumnya
+
+type SaleItem = {
+  date: string; product: string; barcode: string;
+  startQty: number; restock: number; endQty: number; sold: number; endVisitId: string;
+};
+
+/** Kunci hari "YYYY-MM-DD" menurut zona waktu Jakarta. */
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+
 export default function DailySalesReport() {
   const [storeName] = useStoreName();
   const activeStore = storeName.trim();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
+  const [visibleDays, setVisibleDays] = useState(DAYS_FIRST);
   const [dateRange, setDateRange] = useState(() => {
     const today = new Date();
     const lastYear = new Date();
@@ -104,7 +116,7 @@ export default function DailySalesReport() {
     let totalSold = 0;
     let totalRestocked = 0;
     let skippedCount = 0;
-    const reportItems: any[] = [];
+    const reportItems: SaleItem[] = [];
 
     productMap.forEach((data, barcode) => {
       if (data.visits.length < 2) return; 
@@ -142,6 +154,33 @@ export default function DailySalesReport() {
     reportItems.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return { totalSold, totalRestocked, items: reportItems, skipped: skippedCount };
   }, [rawData]);
+
+  // Kelompokkan penjualan per hari (terbaru lebih dulu).
+  const days = useMemo(() => {
+    const groups = new Map<string, SaleItem[]>();
+    for (const item of report.items) {
+      const key = dayKey(item.date);
+      const list = groups.get(key) ?? [];
+      list.push(item);
+      groups.set(key, list);
+    }
+    return [...groups.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, items]) => ({
+        key,
+        date: items[0].date,
+        items: items.sort((a, b) => a.product.localeCompare(b.product, "id")),
+        totalSold: items.reduce((sum, i) => sum + i.sold, 0),
+      }));
+  }, [report.items]);
+
+  // Ganti toko atau rentang tanggal: kembali menampilkan hari terbaru saja.
+  useEffect(() => {
+    setVisibleDays(DAYS_FIRST);
+  }, [activeStore, dateRange.from, dateRange.to]);
+
+  const shownDays = days.slice(0, visibleDays);
+  const hiddenDays = Math.max(days.length - visibleDays, 0);
 
   const handleDelete = async (visitId: string) => {
     if (!window.confirm("Hapus data kunjungan SO ini? Laporan dan Stok akan dihitung ulang.")) return;
@@ -203,7 +242,7 @@ export default function DailySalesReport() {
           <>
             <div className="bg-white border border-sky-100 shadow-sm rounded-2xl p-5">
               <h3 className="font-serif text-lg font-bold mb-4 flex items-center gap-2 text-slate-800">
-                <TrendingUp size={18} className="text-sky-600" /> Ringkasan Penjualan
+                <TrendingUp size={18} className="text-sky-600" /> Ringkasan Seluruh Periode
               </h3>
               <div className="grid grid-cols-2 gap-4">
                 <div className="bg-sky-50 rounded-xl p-3 border border-sky-100">
@@ -235,31 +274,50 @@ export default function DailySalesReport() {
                   <span className="text-xs text-slate-500 mt-2 block">Pastikan ada minimal 2 SO untuk produk yang sama dan stok akhir lebih sedikit dari stok awal.</span>
                 </div>
               ) : (
-                <ul className="space-y-3">
-                  {report.items.map((item, idx) => (
-                    <li key={idx} className="border border-sky-100 rounded-xl p-4 shadow-sm bg-white relative">
-                      <div className="flex justify-between items-start mb-2">
-                        <div className="pr-8">
-                          <p className="text-sm font-bold text-slate-800">{item.product}</p>
-                          <p className="text-[10px] text-sky-600 font-mono">{item.barcode}</p>
-                          <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1"><CalendarDays size={10}/> {formatDateIndo(item.date)}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-[10px] uppercase font-bold text-sky-600">Terjual</p>
-                          <p className="text-xl font-bold text-sky-600">{item.sold} <span className="text-xs font-normal">pcs</span></p>
-                        </div>
+                <div className="space-y-5">
+                  {shownDays.map((day) => (
+                    <section key={day.key} aria-label={formatDateIndo(day.date)}>
+                      <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-sky-100 pb-2">
+                        <h4 className="m-0 text-sm font-bold text-slate-800">{formatDateIndo(day.date)}</h4>
+                        <p className="m-0 shrink-0 text-xs font-semibold text-sky-700">
+                          {day.totalSold} pcs · {day.items.length} produk
+                        </p>
                       </div>
-                      
-                      <button onClick={() => handleDelete(item.endVisitId)} className="absolute top-3 right-3 p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors" title="Hapus data SO ini"><Trash2 size={14} /></button>
-
-                      <div className="grid grid-cols-3 gap-1 bg-sky-50 rounded-lg p-2 text-center text-xs mt-2">
-                        <div><p className="text-[10px] text-slate-500">SO Awal</p><p className="font-bold">{item.startQty}</p></div>
-                        <div className="border-x border-sky-200"><p className="text-[10px] text-slate-500">Masuk</p><p className="font-bold text-emerald-600">+{item.restock}</p></div>
-                        <div><p className="text-[10px] text-slate-500">SO Akhir</p><p className="font-bold">{item.endQty}</p></div>
-                      </div>
-                    </li>
+                      <ul className="m-0 list-none space-y-2 p-0">
+                        {day.items.map((item) => (
+                          <li key={`${item.endVisitId}-${item.barcode}`} className="flex items-center gap-3 rounded-xl border border-sky-100 bg-white p-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="m-0 truncate text-sm font-bold text-slate-800">{item.product}</p>
+                              <p className="m-0 font-mono text-[10px] text-sky-600">{item.barcode}</p>
+                              <p className="m-0 mt-1 text-[11px] text-slate-500">
+                                SO {item.startQty}{item.restock > 0 ? ` + masuk ${item.restock}` : ""} → {item.endQty}
+                              </p>
+                            </div>
+                            <p className="m-0 shrink-0 text-right text-xl font-bold text-sky-600">
+                              {item.sold} <span className="text-xs font-normal">pcs</span>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item.endVisitId)}
+                              aria-label={`Hapus data SO ${item.product}`}
+                              title="Hapus data SO ini"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                            ><Trash2 size={15} /></button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
                   ))}
-                </ul>
+                  {hiddenDays > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleDays((n) => n + DAYS_STEP)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 py-3 text-sm font-bold text-sky-700 transition-colors hover:bg-sky-100"
+                    >
+                      <ChevronDown size={16} /> Lihat lebih banyak ({hiddenDays} hari lagi)
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </>
