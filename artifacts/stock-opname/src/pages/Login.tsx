@@ -12,7 +12,8 @@ const translateAuthError = (msg: string) => {
   const lower = msg.toLowerCase();
   if (lower.includes("invalid login credentials")) return "Email atau password salah.";
   if (lower.includes("user already registered")) return "Email sudah terdaftar. Silakan login.";
-  if (lower.includes("password should be at least")) return "Password minimal harus 6 karakter.";
+  if (lower.includes("password should be at least")) return "Password terlalu pendek.";
+  if (lower.includes("weak") || lower.includes("pwned") || lower.includes("compromised")) return "Password terlalu mudah ditebak atau pernah bocor. Gunakan password lain.";
   if (lower.includes("email not confirmed")) return "Email belum diverifikasi. Silakan cek kotak masuk/spam Anda.";
   if (lower.includes("rate limit")) return "Terlalu banyak percobaan. Silakan tunggu beberapa saat.";
   if (lower.includes("invalid email")) return "Format email tidak valid.";
@@ -34,8 +35,10 @@ export default function Login() {
     const cleanEmail = email.trim();
 
     // Validasi frontend (cegah request sia-sia ke server)
-    if (password.length < 6) {
-      return toast({ title: "Perhatian", description: "Password minimal 6 karakter.", variant: "destructive" });
+    // Akun baru wajib 8+ karakter; login tetap menerima 6+ agar akun lama tidak terkunci.
+    const minLength = isRegister ? 8 : 6;
+    if (password.length < minLength) {
+      return toast({ title: "Perhatian", description: `Password minimal ${minLength} karakter.`, variant: "destructive" });
     }
 
     setLoading(true);
