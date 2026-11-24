@@ -66,6 +66,30 @@ function addDays(base: Date, days: number): Date {
 router.post("/", async (req: Request, res: Response) => {
   let claimedRefId: string | null = null;
 
+  // Catat setiap panggilan (best-effort; tidak boleh menggagalkan webhook) agar
+  // penyebab aktivasi yang gagal bisa ditelusuri, dan ada bukti audit.
+  let eventId: string | null = null;
+  try {
+    const { data: ev } = await supabaseAdmin
+      .from("webhook_events")
+      .insert({ has_signature: !!req.headers["x-lynk-signature"], body: req.body ?? null })
+      .select("id")
+      .single();
+    eventId = ev?.id ?? null;
+  } catch (err) {
+    logger.warn({ err }, "Gagal mencatat webhook_events");
+  }
+  res.on("finish", () => {
+    if (!eventId) return;
+    void supabaseAdmin
+      .from("webhook_events")
+      .update({ status_code: res.statusCode })
+      .eq("id", eventId)
+      .then(({ error }) => {
+        if (error) logger.warn({ err: error }, "Gagal memperbarui webhook_events");
+      });
+  });
+
   try {
     if (!LYNK_MERCHANT_KEY) {
       logger.error("LYNK_MERCHANT_KEY belum di-set di environment");
