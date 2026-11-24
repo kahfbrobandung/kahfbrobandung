@@ -4,12 +4,13 @@ import { useProducts } from '@/hooks/useProducts';
 import { ProductManager } from '@/components/ProductManager';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useToast } from '@/hooks/use-toast';
-import { Box, LogOut, Package, Store, Plus, X } from 'lucide-react';
+import { Box, LogOut, Package, Pencil, Store, Plus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation } from 'wouter';
+import { useLocation } from 'wouter';
 import { supabase } from '@/supabase';
 import { clearLocalUserCaches, fetchAllRows, fetchLinesForVisits, getStoreIdByName } from '@/lib/supabase-helpers';
 import { Brand } from '@/components/brand';
+import { ProductStockSheet } from '@/components/ProductStockSheet';
 
 export default function Home() {
   const [storeName, setStoreName] = useStoreName();
@@ -23,6 +24,8 @@ export default function Home() {
   const [newStoreName, setNewStoreName] = useState('');
   const [isAddingStore, setIsAddingStore] = useState(false);
   const [dbStores, setDbStores] = useState<string[]>([]);
+  const [correcting, setCorrecting] = useState<{ product: string; barcode: string; totalQuantity: number } | null>(null);
+  const [correctionStoreId, setCorrectionStoreId] = useState<number | string | null>(null);
   const [isLoadingStores, setIsLoadingStores] = useState(true);
 
   const activeStore = storeName.trim();
@@ -163,6 +166,17 @@ export default function Home() {
     refetchInterval: 60_000,
   });
 
+  const openCorrection = async (balance: { product: string; barcode: string; totalQuantity: number }) => {
+    try {
+      const id = await getStoreIdByName(activeStore);
+      if (!id) throw new Error('Toko tidak ditemukan.');
+      setCorrectionStoreId(id);
+      setCorrecting(balance);
+    } catch (error: any) {
+      toast({ title: 'Gagal membuka koreksi', description: error.message, variant: 'destructive' });
+    }
+  };
+
   const handleLogout = async () => {
     if (!window.confirm('Apakah Anda yakin ingin keluar?')) return;
     queryClient.clear();
@@ -188,7 +202,7 @@ export default function Home() {
 
   return (
     <div className="min-h-[100dvh] w-full bg-sky-50/50 dark:bg-slate-950 flex flex-col items-center pb-24">
-      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-12 pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
+      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-[max(3rem,calc(env(safe-area-inset-top)+1rem))] pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
         <div className="flex justify-between items-start mb-4">
           <div>
             <h1 className="m-0"><Brand tone="light" size={38} /></h1>
@@ -202,11 +216,6 @@ export default function Home() {
           </div>
         </div>
         
-        <div className="flex gap-2">
-          <Link href="/operasional" className="flex-1 bg-white/10 hover:bg-white/20 transition-colors rounded-xl py-2 text-center text-[10px] sm:text-xs font-semibold shadow-sm">Kunjungan SO</Link>
-          <Link href="/dashboard" className="flex-1 bg-white/10 hover:bg-white/20 transition-colors rounded-xl py-2 text-center text-[10px] sm:text-xs font-semibold shadow-sm">Laporan</Link>
-          <Link href="/subscription" className="flex-1 bg-gradient-to-r from-amber-300 to-yellow-400 hover:from-amber-400 hover:to-yellow-500 text-blue-900 rounded-xl py-2 text-center text-[10px] sm:text-xs font-bold shadow-md shadow-amber-500/30">Langganan 👑</Link>
-        </div>
       </header>
 
       <main className="w-full max-w-md px-4 flex flex-col gap-5">
@@ -252,7 +261,15 @@ export default function Home() {
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate">{balance.product}</p>
                     <p className="text-[11px] text-sky-500 font-mono mt-0.5">{balance.barcode}</p>
                   </div>
-                  <span className="shrink-0 text-lg font-bold text-sky-700 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30 px-3 py-1 rounded-lg">{balance.totalQuantity}</span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-lg font-bold text-sky-700 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30 px-3 py-1 rounded-lg">{balance.totalQuantity}</span>
+                    <button
+                      type="button"
+                      onClick={() => openCorrection(balance)}
+                      aria-label={`Koreksi stok ${balance.product}`}
+                      className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-sky-700 shadow-sm border border-sky-100 active:scale-95 dark:bg-slate-900 dark:border-slate-800"
+                    ><Pencil size={16} /></button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -260,6 +277,17 @@ export default function Home() {
         </section>
 
       </main>
+
+      {correcting && correctionStoreId !== null && (
+        <ProductStockSheet
+          storeId={correctionStoreId}
+          storeName={activeStore}
+          product={correcting.product}
+          barcode={correcting.barcode}
+          currentQuantity={correcting.totalQuantity}
+          onClose={() => setCorrecting(null)}
+        />
+      )}
 
       {isAddStoreOpen && (
         <div className="fixed inset-0 bg-sky-950/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in zoom-in-95">

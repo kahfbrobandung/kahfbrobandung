@@ -342,7 +342,7 @@ export default function Operations() {
   };
 
   return (
-    <main className="min-h-[100dvh] bg-sky-50/50 dark:bg-slate-950 px-4 py-6 text-slate-800 dark:text-slate-100 sm:px-6">
+    <main className="min-h-[100dvh] bg-sky-50/50 dark:bg-slate-950 px-4 pb-6 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] text-slate-800 dark:text-slate-100 sm:px-6">
       <div className="mx-auto max-w-5xl">
         {(!isOnline || pendingSyncCount > 0) && (
           <div className={`mb-4 rounded-xl p-3 flex items-center justify-between text-sm font-bold shadow-sm border ${!isOnline ? "bg-red-50 text-red-700 border-red-200" : "bg-sky-100 text-sky-800 border-sky-200"}`}>

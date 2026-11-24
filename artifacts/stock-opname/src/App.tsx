@@ -20,6 +20,7 @@ import {
   type SubRow,
 } from '@/lib/subscription';
 import { Route, Switch, Router as WouterRouter, Redirect } from 'wouter';
+import { BottomNav } from '@/components/bottom-nav';
 import { useHashLocation } from 'wouter/use-hash-location';
 
 const queryClient = new QueryClient({
@@ -218,15 +219,20 @@ function Router() {
 
   // Jika User Sudah Punya Toko (Halaman Utama)
   return (
-    <Switch>
-      <Route path="/" component={HomePage} />
-      <Route path="/operasional" component={OperationsPage} />
-      <Route path="/dashboard" component={DailySalesReport} />
-      <Route path="/subscription" component={SubscriptionPage} />
-      <Route path="/reset-password" component={ResetPasswordPage} />
-      <Route path="/login"><Redirect to="/" /></Route>
-      <Route component={NotFound} />
-    </Switch>
+    <>
+      <div className="pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+        <Switch>
+          <Route path="/" component={HomePage} />
+          <Route path="/operasional" component={OperationsPage} />
+          <Route path="/dashboard" component={DailySalesReport} />
+          <Route path="/subscription" component={SubscriptionPage} />
+          <Route path="/reset-password" component={ResetPasswordPage} />
+          <Route path="/login"><Redirect to="/" /></Route>
+          <Route component={NotFound} />
+        </Switch>
+      </div>
+      <BottomNav />
+    </>
   );
 }
 
