@@ -34,6 +34,8 @@ Kunci `service_role` hanya boleh ada di project API, tidak pernah di frontend.
 3. Uji dengan satu pembayaran kecil. Pastikan baris di tabel `subscriptions` menjadi aktif.
 4. Baru setelah itu nyalakan penguncian: `ENFORCE_SUBSCRIPTION=true` (API) dan `VITE_ENFORCE_SUBSCRIPTION=true` + `VITE_AUTO_ACTIVATION=true` (frontend). Pastikan semua pelanggan lama sudah punya baris langganan sebelum menyalakannya.
 
+Alur otomatis: pembeli bayar di Lynk.id, lalu langganan aktif sendiri. Pembeli yang membayar **sebelum** mendaftar juga aman: pembayarannya disimpan dan otomatis aktif begitu emailnya terdaftar dan terverifikasi. Pastikan pembeli memakai email yang sama di Lynk.id dan di aplikasi.
+
 Webhook memverifikasi tanda tangan Lynk.id, tidak memproses pembayaran yang sama dua kali, dan tidak pernah mengubah akun Owner.
 
 ## Menjalankan lokal

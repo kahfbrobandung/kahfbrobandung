@@ -165,14 +165,17 @@ router.post("/", async (req: Request, res: Response) => {
     const user = await findUserByEmail(customerEmail);
 
     if (!user) {
-      logger.warn({ email: customerEmail, refId }, "Pembeli belum punya akun di app");
-      // Lepas klaim supaya bisa diproses saat Lynk mengirim ulang setelah akun dibuat.
+      // Pembeli membayar sebelum mendaftar. Simpan sebagai 'pending'; trigger database
+      // akan mengaktifkannya otomatis begitu email ini terdaftar & terverifikasi.
+      logger.warn({ email: customerEmail, refId }, "Pembeli belum punya akun — pembayaran disimpan sebagai pending");
       if (claimedRefId) {
-        await supabaseAdmin.from("payment_logs").delete().eq("lynk_ref_id", claimedRefId);
-        claimedRefId = null;
+        await supabaseAdmin
+          .from("payment_logs")
+          .update({ status: "pending", period_days: DEFAULT_PERIOD_DAYS })
+          .eq("lynk_ref_id", claimedRefId);
+        claimedRefId = null; // jangan dihapus oleh blok catch
       }
-      // Tetap 200 agar Lynk tidak mengulang terus-menerus.
-      return res.status(200).json({ ok: true, warning: "user_not_found", email: customerEmail });
+      return res.status(200).json({ ok: true, pending: true });
     }
 
     // ---- Aktifkan / perpanjang langganan -------------------------------------
