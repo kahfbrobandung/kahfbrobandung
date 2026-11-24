@@ -238,7 +238,7 @@ export default function Subscription() {
 
   return (
     <div className="min-h-[100dvh] w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center pb-12">
-      <header className="w-full max-w-md bg-gradient-to-br from-blue-600 to-indigo-800 text-white pt-10 pb-8 px-6 shadow-xl rounded-b-[2rem] mb-6 sticky top-0 z-20 relative overflow-hidden">
+      <header className="w-full max-w-md bg-gradient-to-br from-blue-600 to-indigo-800 text-white pt-[max(2.5rem,calc(env(safe-area-inset-top)+1rem))] pb-8 px-6 shadow-xl rounded-b-[2rem] mb-6 sticky top-0 z-20 relative overflow-hidden">
         <div className="absolute top-0 right-0 -mt-4 -mr-4 w-24 h-24 bg-white opacity-10 rounded-full blur-2xl"></div>
         <div className="relative z-10 flex justify-between items-start mb-2">
           <div>

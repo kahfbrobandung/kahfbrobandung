@@ -166,7 +166,7 @@ export default function DailySalesReport() {
 
   return (
     <div className="min-h-[100dvh] w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center pb-12">
-      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-10 pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
+      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-[max(2.5rem,calc(env(safe-area-inset-top)+1rem))] pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
         <div className="flex justify-between items-start mb-2">
           <div>
             <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-sky-100 hover:text-white mb-2 transition-colors">
