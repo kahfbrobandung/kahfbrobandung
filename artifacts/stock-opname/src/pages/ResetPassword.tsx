@@ -101,7 +101,7 @@ export default function ResetPassword() {
           </div>
           <CardTitle className="text-2xl font-serif font-bold text-sky-700 dark:text-sky-500">Buat Password Baru</CardTitle>
           <CardDescription className="text-slate-500">
-            Masukkan password baru untuk akun Erlangga Anda.
+            Masukkan password baru untuk akun Stocku Anda.
           </CardDescription>
         </CardHeader>
         <CardContent>

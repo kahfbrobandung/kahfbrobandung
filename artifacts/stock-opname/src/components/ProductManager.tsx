@@ -109,7 +109,7 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = 'produk_erlangga.csv'; a.click(); URL.revokeObjectURL(url);
+    a.href = url; a.download = 'produk_stocku.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
   return (

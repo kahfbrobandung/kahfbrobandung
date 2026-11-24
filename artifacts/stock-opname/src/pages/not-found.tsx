@@ -42,7 +42,7 @@ export default function NotFound() {
       
       {/* Footer Kecil */}
       <p className="mt-8 text-xs text-slate-400">
-        &copy; {new Date().getFullYear()} Erlangga App. All rights reserved.
+        &copy; {new Date().getFullYear()} Stocku. Hak cipta dilindungi.
       </p>
     </div>
   );

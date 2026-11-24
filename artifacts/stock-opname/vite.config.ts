@@ -20,14 +20,14 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Erlangga - Sistem Pencatatan Stok',
-        short_name: 'Erlangga',
+        name: 'Stocku - Catat Stok Toko dari HP',
+        short_name: 'Stocku',
         description: 'Aplikasi Stock Opname dan Pencatatan Stok',
         lang: 'id',
         start_url: '/',
         scope: '/',
-        theme_color: '#0284c7', // sky-600
-        background_color: '#f0f9ff', // sky-50
+        theme_color: '#148168', // hijau merek Stocku
+        background_color: '#effaf6', // sky-50 (merek)
         display: 'standalone', // tanpa address bar browser
         orientation: 'portrait',
         icons: [

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Brand } from "@/components/brand";
 
 // Helper untuk menerjemahkan error Supabase ke Bahasa Indonesia
 const translateAuthError = (msg: string) => {
@@ -49,7 +50,7 @@ export default function Login() {
         
         // Jika Supabase tidak mewajibkan verifikasi email (auto login)
         if (data.session) {
-          toast({ title: "Registrasi Berhasil", description: "Selamat datang di Erlangga!" });
+          toast({ title: "Registrasi Berhasil", description: "Selamat datang di Stocku!" });
           setLocation("/");
         } else {
           toast({ title: "Registrasi Berhasil", description: "Silakan cek email Anda untuk verifikasi, lalu login." });
@@ -104,8 +105,8 @@ export default function Login() {
     <div className="min-h-screen flex items-center justify-center bg-sky-50/50 dark:bg-slate-950 p-4">
       <Card className="w-full max-w-md shadow-xl border-sky-100 dark:border-slate-800">
         <CardHeader className="text-center pb-6">
-          <CardTitle className="text-3xl font-serif font-bold text-sky-700 dark:text-sky-500">Erlangga</CardTitle>
-          <CardDescription className="text-slate-500">Sistem Pencatatan Stok</CardDescription>
+          <CardTitle className="flex justify-center"><Brand size={48} /></CardTitle>
+          <CardDescription className="text-slate-500 mt-3">Catat stok toko dari HP, tetap jalan tanpa internet.</CardDescription>
         </CardHeader>
         <CardContent>
           

@@ -6,13 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     
     <!-- SEO & Metadata -->
-    <title>Erlangga - Sistem Pencatatan Stok</title>
-    <meta name="description" content="Aplikasi manajemen stok, Stock Opname, dan laporan penjualan toko yang cepat dan modern." />
+    <title>Stocku - Catat Stok Toko dari HP</title>
+    <meta name="description" content="Catat stok, lakukan stock opname, dan pantau penjualan toko langsung dari HP, bahkan tanpa internet." />
     <meta name="robots" content="index, follow" />
-    <meta name="author" content="Erlangga" />
+    <meta name="author" content="Stocku" />
     
     <!-- Open Graph (Untuk tampilan saat link dibagikan di WA/FB/Twitter) -->
-    <meta property="og:title" content="Erlangga - Sistem Pencatatan Stok" />
+    <meta property="og:title" content="Stocku - Catat Stok Toko dari HP" />
     <meta property="og:description" content="Kelola stok dan pantau penjualan toko Anda dengan mudah." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://kahfbrobandung-bay.vercel.app/" />
@@ -26,22 +26,21 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Erlangga" />
-    <meta name="theme-color" content="#0284c7" /> <!-- sky-600, sama dengan header aplikasi -->
+    <meta name="apple-mobile-web-app-title" content="Stocku" />
+    <meta name="theme-color" content="#148168" /> <!-- sky-600, sama dengan header aplikasi -->
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Menambahkan Playfair Display untuk judul (font serif) -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Style untuk Loading Screen sebelum React selesai dimuat -->
     <style>
       body {
         margin: 0;
         padding: 0;
-        background-color: #f8fafc; /* slate-50 */
-        font-family: 'Inter', sans-serif;
+        background-color: #f4f8f6; /* slate-50 */
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
       }
       .initial-loader {
         position: fixed;
@@ -50,7 +49,7 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background-color: #f8fafc;
+        background-color: #f4f8f6;
         z-index: 9999;
         transition: opacity 0.3s ease-out;
       }
@@ -58,13 +57,13 @@
         width: 40px;
         height: 40px;
         border: 4px solid #e2e8f0;
-        border-top-color: #0284c7; /* sky-600 */
+        border-top-color: #148168; /* sky-600 */
         border-radius: 50%;
         animation: spin 1s linear infinite;
       }
       .loader-text {
         margin-top: 16px;
-        color: #075985; /* sky-800 */
+        color: #115344; /* sky-800 */
         font-weight: 600;
         font-size: 14px;
         letter-spacing: 1px;
@@ -78,7 +77,7 @@
     <!-- Tampilan Loading awal -->
     <div id="initial-loader" class="initial-loader">
       <div class="spinner"></div>
-      <div class="loader-text">Memuat Erlangga...</div>
+      <div class="loader-text">Memuat Stocku...</div>
     </div>
 
     <div id="root"></div>

@@ -87,7 +87,7 @@ export default function Onboarding() {
         
         <h1 className="text-2xl font-serif font-bold text-center mb-2 text-slate-800 dark:text-slate-100">Selamat Datang!</h1>
         <p className="text-center text-slate-500 text-sm mb-8 leading-relaxed">
-          Mari mulai dengan membuat toko pertama Anda untuk menggunakan aplikasi Erlangga.
+          Mari mulai dengan membuat toko pertama Anda untuk menggunakan Stocku.
         </p>
 
         {errorMsg && (
@@ -107,7 +107,7 @@ export default function Onboarding() {
                 setName(e.target.value);
                 if (errorMsg) setErrorMsg('');
               }}
-              placeholder="Contoh: Erlangga Cabang Dago"
+              placeholder="Contoh: Toko Sumber Rejeki"
               maxLength={50}
               className="w-full px-4 py-3 bg-sky-50 dark:bg-slate-950 border border-sky-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none text-slate-800 dark:text-slate-100 transition-all font-medium"
               required
