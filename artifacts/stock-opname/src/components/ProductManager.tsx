@@ -19,7 +19,7 @@ interface ProductManagerProps {
 
 export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace }: ProductManagerProps) {
   const { toast } = useToast();
-  const [isOpen, setIsOpen] = useState(true); // Buka otomatis agar user langsung lihat
+  const [isOpen, setIsOpen] = useState(false); // Tertutup secara bawaan; dibuka hanya saat dipakai
   const [newName, setNewName] = useState("");
   const [newBarcode, setNewBarcode] = useState("");
   const [newCategory, setNewCategory] = useState("");
@@ -114,13 +114,13 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-sky-100 dark:border-slate-800 shadow-sm rounded-2xl overflow-hidden">
-      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex items-center justify-between p-5 hover:bg-sky-50/50 transition-colors">
+      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="w-full flex items-center justify-between p-5 hover:bg-sky-50/50 transition-colors">
         <div className="flex items-center gap-2">
           <Package size={18} className="text-sky-600" />
           <h2 className="font-serif text-lg font-bold text-slate-800">Kelola Produk Master</h2>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold bg-sky-100 text-sky-700 px-2 py-1 rounded-md">{products.length} Produk Cloud</span>
+          <span className="text-xs font-semibold bg-sky-100 text-sky-700 px-2 py-1 rounded-md">{products.length} produk</span>
           <span className={`transition-transform duration-200 text-sky-600 ${isOpen ? 'rotate-180' : ''}`}>▼</span>
         </div>
       </button>
