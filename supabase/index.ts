@@ -1,3 +1,17 @@
+// =============================================================================
+// ⛔ DEPRECATED — JANGAN DI-DEPLOY.
+//
+// Edge Function ini TIDAK memverifikasi signature Lynk.id. Siapa pun yang tahu
+// URL-nya bisa mengirim permintaan palsu dan mengaktifkan langganan gratis.
+//
+// Penggantinya yang aman ada di:
+//   artifacts/api-server/src/routes/webhook-lynk.ts   (POST /api/webhooks/lynk)
+//
+// Jika fungsi ini sudah pernah Anda deploy ke Supabase, HAPUS di dashboard
+// Supabase → Edge Functions, dan pastikan URL webhook di Lynk.id mengarah ke
+// endpoint API di atas.
+// =============================================================================
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 

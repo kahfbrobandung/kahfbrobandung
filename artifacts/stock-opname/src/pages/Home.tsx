@@ -8,6 +8,7 @@ import { Box, LogOut, Package, Store, Plus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'wouter';
 import { supabase } from '@/supabase';
+import { clearLocalUserCaches, fetchAllRows, fetchLinesForVisits, getStoreIdByName } from '@/lib/supabase-helpers';
 
 export default function Home() {
   const [storeName, setStoreName] = useStoreName();
@@ -51,90 +52,121 @@ export default function Home() {
 
   useEffect(() => { fetchStores(); }, [fetchStores]);
 
-  // 2. AMBIL SALDO STOK TERAKHIR (SUDAH DIPERBAIKI TOTAL)
+  // 2. HITUNG SALDO STOK SAAT INI
+  //    Aturan: hitungan fisik (SO) terakhir tiap produk menjadi patokan, lalu
+  //    ditambah barang masuk yang diterima SETELAH hitungan tersebut.
+  //    Produk yang belum pernah dihitung = total semua barang masuknya.
   const { data: stockBalances = [], isLoading: isLoadingStocks } = useQuery({
     queryKey: ['stockBalances', activeStore],
     queryFn: async () => {
       if (!activeStore) return [];
-      
-      // PERBAIKAN: Gunakan limit(1) alih-alih maybeSingle() untuk mencegah error duplikat
-      const { data: storeDataArr } = await supabase
-        .from('stores')
-        .select('id')
-        .ilike('name', activeStore)
-        .limit(1);
-        
-      const storeData = storeDataArr && storeDataArr.length > 0 ? storeDataArr[0] : null;
-      if (!storeData) return [];
 
-      // A. Ambil 50 kunjungan terakhir
-      const { data: visits } = await supabase
+      const storeId = await getStoreIdByName(activeStore);
+      if (!storeId) return [];
+
+      // A. 50 kunjungan SO terbaru (urut dari yang paling baru)
+      const { data: visits, error: visitsError } = await supabase
         .from('stock_visits')
         .select('id, visited_at')
-        .eq('store_id', storeData.id)
+        .eq('store_id', storeId)
         .order('visited_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(50);
+      if (visitsError) throw new Error(visitsError.message);
 
-      if (!visits || visits.length === 0) return [];
+      type Balance = {
+        store: string;
+        product: string;
+        barcode: string;
+        totalQuantity: number;
+        lastUpdated: string;
+        baseAt: number; // waktu hitungan fisik terakhir (-Infinity jika belum pernah dihitung)
+      };
+      const balances = new Map<string, Balance>();
 
-      // B. Ambil detail barangnya SECARA TERPISAH
-      const visitIds = visits.map(v => v.id);
-      const { data: lines } = await supabase
-        .from('stocktake_lines')
-        .select('visit_id, barcode, product, total_quantity')
-        .in('visit_id', visitIds);
+      // B. Detail barang per kunjungan (dibaca per halaman agar tidak terpotong 1000 baris)
+      if (visits && visits.length > 0) {
+        const lines = await fetchLinesForVisits<{
+          visit_id: string | number;
+          barcode: string;
+          product: string;
+          total_quantity: number;
+        }>(visits.map((v) => v.id), 'visit_id, barcode, product, total_quantity');
 
-      let balances: Record<string, any> = {};
+        const linesByVisit = new Map<string | number, typeof lines>();
+        for (const line of lines) {
+          const list = linesByVisit.get(line.visit_id) ?? [];
+          list.push(line);
+          linesByVisit.set(line.visit_id, list);
+        }
 
-      if (lines) {
-        visits.forEach((visit) => {
-          const visitLines = lines.filter(l => l.visit_id === visit.id);
-          visitLines.forEach((line) => {
-            if (!balances[line.barcode]) {
-              balances[line.barcode] = {
-                store: activeStore,
-                product: line.product,
-                barcode: line.barcode,
-                totalQuantity: line.total_quantity,
-                lastUpdated: visit.visited_at
-              };
-            }
-          });
-        });
+        // Kunjungan sudah urut dari terbaru: hitungan pertama yang ditemukan = hitungan terakhir.
+        for (const visit of visits) {
+          for (const line of linesByVisit.get(visit.id) ?? []) {
+            if (balances.has(line.barcode)) continue;
+            balances.set(line.barcode, {
+              store: activeStore,
+              product: line.product,
+              barcode: line.barcode,
+              totalQuantity: Number(line.total_quantity) || 0,
+              lastUpdated: visit.visited_at,
+              baseAt: new Date(visit.visited_at).getTime(),
+            });
+          }
+        }
       }
 
-      // C. Tambahkan Barang Masuk
-      const { data: restocks } = await supabase
-        .from('stock_restocks')
-        .select('product, barcode, quantity, received_at')
-        .eq('store_id', storeData.id);
+      // C. Tambahkan barang masuk yang diterima setelah hitungan terakhir
+      const restocks = await fetchAllRows<{
+        product: string;
+        barcode: string;
+        quantity: number;
+        received_at: string;
+      }>(
+        (from, to) =>
+          supabase
+            .from('stock_restocks')
+            .select('product, barcode, quantity, received_at')
+            .eq('store_id', storeId)
+            .order('received_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+      );
 
-      restocks?.forEach((r) => {
-        if (balances[r.barcode]) {
-          if (new Date(r.received_at) > new Date(balances[r.barcode].lastUpdated)) {
-            balances[r.barcode].totalQuantity += r.quantity;
-          }
-        } else {
-          balances[r.barcode] = {
+      for (const r of restocks) {
+        let balance = balances.get(r.barcode);
+        if (!balance) {
+          balance = {
             store: activeStore,
             product: r.product,
             barcode: r.barcode,
-            totalQuantity: r.quantity,
-            lastUpdated: r.received_at
+            totalQuantity: 0,
+            lastUpdated: r.received_at,
+            baseAt: Number.NEGATIVE_INFINITY,
           };
+          balances.set(r.barcode, balance);
         }
-      });
+        if (new Date(r.received_at).getTime() > balance.baseAt) {
+          balance.totalQuantity += Number(r.quantity) || 0;
+          if (new Date(r.received_at) > new Date(balance.lastUpdated)) {
+            balance.lastUpdated = r.received_at;
+          }
+        }
+      }
 
-      return Object.values(balances);
+      return [...balances.values()].sort((a, b) => a.product.localeCompare(b.product, 'id'));
     },
     enabled: !!activeStore,
-    refetchInterval: 5000,
+    // Cukup segarkan tiap 1 menit. Data juga otomatis diperbarui setelah
+    // pengguna menyimpan kunjungan / barang masuk (lihat Operations).
+    refetchInterval: 60_000,
   });
 
   const handleLogout = async () => {
     if (!window.confirm('Apakah Anda yakin ingin keluar?')) return;
     queryClient.clear();
     await supabase.auth.signOut();
+    await clearLocalUserCaches();
     setLocation('/login');
   };
 

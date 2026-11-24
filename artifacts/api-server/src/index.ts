@@ -35,9 +35,11 @@ if (!isVercel) {
     logger.error({ err }, "Unable to initialize local server");
     process.exit(1);
   });
-} else {
+} else if (process.env.RUN_LEDGER_BACKFILL === "true") {
   // === LINGKUNGAN VERCEL (SERVERLESS) ===
-  // Jalankan backfill di background (fire-and-forget) 
-  // agar tidak menahan (timeout) saat request pertama masuk.
+  // Backfill HANYA dijalankan jika diminta (RUN_LEDGER_BACKFILL=true).
+  // Sebelumnya berjalan di setiap cold start dan memindai seluruh tabel milik
+  // semua pengguna — boros dan berisiko timeout. Cukup nyalakan sekali bila
+  // memang ada data lama yang perlu disalin ke buku besar, lalu matikan lagi.
   void initializeDatabase();
 }

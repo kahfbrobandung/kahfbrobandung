@@ -8,6 +8,7 @@ import { useProducts } from "@/hooks/useProducts";
 import { useStoreName } from "@/hooks/useStoreName";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/supabase";
+import { getStoreIdByName } from "@/lib/supabase-helpers";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { ArrowLeft, Boxes, Camera, ClipboardCheck, PackagePlus, Plus, Trash2, ShoppingCart, CheckCircle2, Search, WifiOff, RefreshCw } from "lucide-react";
@@ -37,7 +38,7 @@ type VisitFormValues = z.infer<typeof visitFormSchema>;
 type RestockFormValues = z.infer<typeof restockFormSchema>;
 
 type CartItem = { barcode: string; product: string; quantity: number };
-type OfflineAction = { id: string; type: "visit" | "restock"; data: any };
+type OfflineAction = { id: string; type: "visit" | "restock"; data: any; userId?: string };
 
 function localDateTime() {
   const now = new Date();
@@ -62,6 +63,10 @@ export default function Operations() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const isSyncingRef = useRef(false);
+  const userIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { userIdRef.current = data.session?.user?.id ?? null; });
+  }, []);
 
   const [visitProductSelection, setVisitProductSelection] = useState("");
   const [visitSearchQuery, setVisitSearchQuery] = useState("");
@@ -89,10 +94,16 @@ export default function Operations() {
   const visitClientId = useRef<string | null>(null);
   const restockClientId = useRef<string | null>(null);
 
-  const getStoreId = async () => {
-    if (!activeStore) return null;
-    const { data } = await supabase.from('stores').select('id').ilike('name', activeStore).limit(1).maybeSingle();
-    return data?.id || null;
+  // Cari ID toko milik akun yang sedang login. `name` boleh diisi untuk toko lain
+  // (dipakai saat sinkronisasi antrean offline, agar data masuk ke toko yang benar).
+  const getStoreId = async (name: string = activeStore) => {
+    if (!name) return null;
+    try {
+      return await getStoreIdByName(name);
+    } catch (err) {
+      console.error('Gagal mencari toko:', err);
+      return null;
+    }
   };
 
   const fetchVisitHistory = async () => {
@@ -187,18 +198,33 @@ export default function Operations() {
       toast({ title: "Menyinkronkan data offline...", description: `Mengirim ${queue.length} data ke database.` });
       const remainingQueue: OfflineAction[] = [];
       for (const action of queue) {
+        // Data milik akun lain di perangkat yang sama tidak boleh dikirim lewat akun ini.
+        if (action.userId && action.userId !== session.user.id) { remainingQueue.push(action); continue; }
         try {
-          const storeId = await getStoreId();
+          // Pakai toko yang tercatat pada data itu sendiri, bukan toko yang sedang aktif sekarang.
+          const storeId = await getStoreId(action.data.store);
           if (!storeId) throw new Error("Toko tidak ditemukan");
           if (action.type === "visit") {
             const { data: visitData, error: visitErr } = await supabase.from('stock_visits').insert({ store_id: storeId, visited_at: action.data.visitedAt, client_id: action.data.clientId, user_id: session.user.id }).select().single();
-            if (visitErr) throw visitErr;
+            if (visitErr) {
+              if (visitErr.code === '23505') continue; // client_id sudah ada → data ini sudah pernah terkirim
+              throw visitErr;
+            }
             const lines = action.data.lines.map((l: any) => ({ visit_id: visitData.id, barcode: l.barcode, product: l.product, display_quantity: l.displayQuantity, secondary_display_quantity: l.secondaryDisplayQuantity, warehouse_quantity: l.warehouseQuantity, total_quantity: l.displayQuantity + l.secondaryDisplayQuantity + l.warehouseQuantity }));
-            await supabase.from('stocktake_lines').insert(lines);
+            const { error: linesErr } = await supabase.from('stocktake_lines').insert(lines);
+            if (linesErr) {
+              // Batalkan kunjungan setengah jadi supaya bisa dicoba ulang dengan bersih.
+              await supabase.from('stock_visits').delete().eq('id', visitData.id);
+              throw linesErr;
+            }
           } else if (action.type === "restock") {
-            await supabase.from('stock_restocks').insert({ store_id: storeId, product: action.data.product, barcode: action.data.barcode, quantity: action.data.quantity, received_at: action.data.receivedAt, note: action.data.note || null, client_id: action.data.clientId, user_id: session.user.id });
+            const { error: restockErr } = await supabase.from('stock_restocks').insert({ store_id: storeId, product: action.data.product, barcode: action.data.barcode, quantity: action.data.quantity, received_at: action.data.receivedAt, note: action.data.note || null, client_id: action.data.clientId, user_id: session.user.id });
+            if (restockErr && restockErr.code !== '23505') throw restockErr;
           }
-        } catch (err) { remainingQueue.push(action); }
+        } catch (err) {
+          console.error('Sinkronisasi data offline gagal:', err);
+          remainingQueue.push(action);
+        }
       }
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remainingQueue));
       updatePendingCount();
@@ -220,7 +246,7 @@ export default function Operations() {
   const saveToOfflineQueue = (type: "visit" | "restock", data: any) => {
     try {
       const queue: OfflineAction[] = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
-      queue.push({ id: crypto.randomUUID(), type, data });
+      queue.push({ id: crypto.randomUUID(), type, data, userId: userIdRef.current ?? undefined });
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
       updatePendingCount();
     } catch { toast({ title: "Gagal menyimpan offline", description: "Memori HP mungkin penuh.", variant: "destructive" }); }
@@ -278,11 +304,11 @@ export default function Operations() {
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const storeId = await getStoreId(); if (!storeId) throw new Error("Toko tidak ditemukan di database");
+      const storeId = await getStoreId(); if (!storeId) throw new Error("Toko tidak ditemukan atau koneksi bermasalah. Coba lagi.");
       const { data: visitData, error: visitErr } = await supabase.from('stock_visits').insert({ store_id: storeId, visited_at: payload.visitedAt, client_id: payload.clientId, user_id: session?.user?.id }).select().single();
       if (visitErr) throw visitErr;
       const linesToInsert = lines.map(l => ({ visit_id: visitData.id, barcode: l.barcode, product: l.product, total_quantity: l.displayQuantity + l.secondaryDisplayQuantity + l.warehouseQuantity, display_quantity: l.displayQuantity, secondary_display_quantity: l.secondaryDisplayQuantity, warehouse_quantity: l.warehouseQuantity }));
-      const { error: linesErr } = await supabase.from('stocktake_lines').insert(linesToInsert); if (linesErr) throw linesErr;
+      const { error: linesErr } = await supabase.from('stocktake_lines').insert(linesToInsert); if (linesErr) { await supabase.from('stock_visits').delete().eq('id', visitData.id); throw linesErr; }
       visitClientId.current = null; setCart([]); visitForm.reset({ visitedAt: localDateTime() }); refreshAffectedData();
       toast({ title: "Stok Dikunci!", description: `${lines.length} SKU tersimpan.` });
     } catch (error: any) { toast({ title: "Gagal menyimpan", description: error.message, variant: "destructive" }); }
@@ -297,7 +323,7 @@ export default function Operations() {
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const storeId = await getStoreId(); if (!storeId) throw new Error("Toko tidak ditemukan di database");
+      const storeId = await getStoreId(); if (!storeId) throw new Error("Toko tidak ditemukan atau koneksi bermasalah. Coba lagi.");
       const { error } = await supabase.from('stock_restocks').insert({ store_id: storeId, product: payload.product, barcode: payload.barcode, quantity: payload.quantity, received_at: payload.receivedAt, note: payload.note, client_id: payload.clientId, user_id: session?.user?.id });
       if (error) throw error;
       restockClientId.current = null; setRestockProductSelection(""); setRestockSearchQuery(""); restockForm.reset({ barcode: "", product: "", quantity: "", receivedAt: localDateTime(), note: "" }); refreshAffectedData();
@@ -383,7 +409,7 @@ export default function Operations() {
                   <form onSubmit={onSaveVisit}>
                     <FormField control={visitForm.control} name="visitedAt" render={({ field }) => (<FormItem className="mb-4"><FormLabel className="text-sm font-bold">Waktu Kunjungan</FormLabel><FormControl><input {...field} type="datetime-local" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                     {visitForm.formState.errors.root?.message && <p className="mb-3 text-sm font-bold text-red-500">{visitForm.formState.errors.root.message}</p>}
-                    <button type="submit" disabled={!activeStore || cart.length === 0} className="group inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-700 px-4 text-base font-bold text-white shadow-lg disabled:opacity-50"><CheckCircle2 className="h-6 w-6" />{isOnline ? "Kunci & Simpan Kunjungan" : "Simpan (Offline)"}</button>
+                    <button type="submit" disabled={!activeStore || cart.length === 0 || visitForm.formState.isSubmitting} className="group inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-700 px-4 text-base font-bold text-white shadow-lg disabled:opacity-50"><CheckCircle2 className="h-6 w-6" />{isOnline ? "Kunci & Simpan Kunjungan" : "Simpan (Offline)"}</button>
                   </form>
                 </Form>
               </div>
@@ -425,7 +451,7 @@ export default function Operations() {
                   <FormField control={restockForm.control} name="quantity" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold text-sky-700">Jumlah Diterima</FormLabel><FormControl><input {...field} type="number" min="1" inputMode="numeric" placeholder="0" className="h-12 w-full rounded-xl border-2 border-sky-300 bg-sky-50/50 px-3 text-center text-xl font-bold text-sky-700 focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <FormField control={restockForm.control} name="receivedAt" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Waktu Diterima</FormLabel><FormControl><input {...field} type="datetime-local" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <FormField control={restockForm.control} name="note" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Catatan (Opsional)</FormLabel><FormControl><textarea {...field} rows={2} maxLength={500} placeholder="Contoh: pengiriman pagi" className="w-full resize-y rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
-                  <button type="submit" disabled={!activeStore} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white shadow-md hover:bg-sky-700 disabled:opacity-50"><PackagePlus className="h-5 w-5" />{isOnline ? "Simpan Barang Masuk" : "Simpan (Offline)"}</button>
+                  <button type="submit" disabled={!activeStore || restockForm.formState.isSubmitting} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white shadow-md hover:bg-sky-700 disabled:opacity-50"><PackagePlus className="h-5 w-5" />{isOnline ? "Simpan Barang Masuk" : "Simpan (Offline)"}</button>
                 </form>
               </Form>
             </section>

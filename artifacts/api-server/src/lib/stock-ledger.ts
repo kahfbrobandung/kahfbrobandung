@@ -110,6 +110,7 @@ export async function backfillLegacyStockLedger(): Promise<{ entriesAdded: numbe
     const oldRestocks = await tx
       .select({
         id: stockRestocksTable.id,
+        userId: storesTable.userId,
         store: storesTable.name,
         product: stockRestocksTable.product,
         barcode: stockRestocksTable.barcode,
@@ -127,6 +128,7 @@ export async function backfillLegacyStockLedger(): Promise<{ entriesAdded: numbe
       if (!sourceKeys.has(restockSource)) {
         await tx.insert(stockEntriesTable).values({
           clientId: randomUUID(),
+          userId: restock.userId,
           store: restock.store,
           transaction: "Barang Masuk",
           product: restock.product,
@@ -152,6 +154,7 @@ export async function backfillLegacyStockLedger(): Promise<{ entriesAdded: numbe
           const recordedAt = restock.invoiceRecordedAt ?? restock.createdAt;
           await tx.insert(stockEntriesTable).values({
             clientId: randomUUID(),
+            userId: restock.userId,
             store: restock.store,
             transaction: "Koreksi Faktur",
             product: restock.product,
@@ -176,6 +179,7 @@ export async function backfillLegacyStockLedger(): Promise<{ entriesAdded: numbe
     const oldVisitLines = await tx
       .select({
         id: stocktakeLinesTable.id,
+        userId: storesTable.userId,
         store: storesTable.name,
         product: stocktakeLinesTable.product,
         barcode: stocktakeLinesTable.barcode,
@@ -195,6 +199,7 @@ export async function backfillLegacyStockLedger(): Promise<{ entriesAdded: numbe
       if (sourceKeys.has(source)) continue;
       await tx.insert(stockEntriesTable).values({
         clientId: randomUUID(),
+        userId: line.userId,
         store: line.store,
         transaction: "Koreksi SO",
         product: line.product,

@@ -9,7 +9,8 @@ import { Loader2, KeyRound, CheckCircle2, Eye, EyeOff, ShieldAlert } from "lucid
 
 const translateAuthError = (msg: string) => {
   const lower = msg.toLowerCase();
-  if (lower.includes("password should be at least")) return "Password minimal harus 6 karakter.";
+  if (lower.includes("password should be at least")) return "Password terlalu pendek.";
+  if (lower.includes("weak") || lower.includes("pwned") || lower.includes("compromised")) return "Password terlalu mudah ditebak atau pernah bocor. Gunakan password lain.";
   if (lower.includes("auth session missing")) return "Sesi tidak valid. Silakan minta link reset password baru.";
   if (lower.includes("expired")) return "Link reset password sudah kedaluwarsa. Silakan minta link baru.";
   return msg;
@@ -62,8 +63,8 @@ export default function ResetPassword() {
     if (password !== confirmPassword) {
       return toast({ title: "Perhatian", description: "Password baru dan konfirmasi tidak cocok.", variant: "destructive" });
     }
-    if (password.length < 6) {
-      return toast({ title: "Perhatian", description: "Password minimal 6 karakter.", variant: "destructive" });
+    if (password.length < 8) {
+      return toast({ title: "Perhatian", description: "Password minimal 8 karakter.", variant: "destructive" });
     }
 
     setLoading(true);
