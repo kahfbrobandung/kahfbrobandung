@@ -1,5 +1,8 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { requireAuth, supabaseAdmin, type AuthenticatedRequest } from "../middlewares/auth";
+// Catatan: autentikasi (requireAuth) sudah dipasang sekali di app.ts untuk semua
+// route /api, jadi tidak perlu dipasang lagi di sini (menghindari panggilan
+// ganda ke Supabase di setiap request).
+import { supabaseAdmin, type AuthenticatedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -13,7 +16,7 @@ const toNumber = (v: unknown, fallback = 0) =>
 // =========================================================================
 // GET /stock-entries
 // =========================================================================
-router.get("/stock-entries", requireAuth, async (req: Request, res: Response) => {
+router.get("/stock-entries", async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const userId = authReq.user?.id;
@@ -57,7 +60,7 @@ router.get("/stock-entries", requireAuth, async (req: Request, res: Response) =>
 // =========================================================================
 // POST /stock-entries
 // =========================================================================
-router.post("/stock-entries", requireAuth, async (req: Request, res: Response) => {
+router.post("/stock-entries", async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const userId = authReq.user?.id;
@@ -122,7 +125,7 @@ router.post("/stock-entries", requireAuth, async (req: Request, res: Response) =
 // =========================================================================
 // GET /stock-balances (Menggunakan Supabase RPC)
 // =========================================================================
-router.get("/stock-balances", requireAuth, async (req: Request, res: Response) => {
+router.get("/stock-balances", async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const userId = authReq.user?.id;

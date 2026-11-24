@@ -4,6 +4,7 @@ import { ArrowLeft, TrendingUp, PackageMinus, AlertCircle, CalendarDays, Trash2,
 import { useStoreName } from "@/hooks/useStoreName";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/supabase";
+import { fetchAllRows, fetchLinesForVisits, getStoreIdByName, jakartaDayEndIso, jakartaDayStartIso } from "@/lib/supabase-helpers";
 import { useToast } from "@/hooks/use-toast";
 
 type VisitData = { id: string; visited_at: string; };
@@ -32,38 +33,47 @@ export default function DailySalesReport() {
     queryFn: async () => {
       if (!activeStore) return { visits: [], lines: [], restocks: [] };
 
-      const { data: storeData } = await supabase.from('stores').select('id').ilike('name', activeStore).limit(1).maybeSingle();
-      if (!storeData) return { visits: [], lines: [], restocks: [] };
+      const storeId = await getStoreIdByName(activeStore);
+      if (!storeId) return { visits: [], lines: [], restocks: [] };
 
-      const { data: visits } = await supabase
-        .from('stock_visits')
-        .select('id, visited_at')
-        .eq('store_id', storeData.id)
-        .gte('visited_at', dateRange.from + 'T00:00:00')
-        .lte('visited_at', dateRange.to + 'T23:59:59')
-        .order('visited_at', { ascending: true });
+      // Rentang tanggal dihitung menurut zona waktu Jakarta (WIB).
+      const fromIso = jakartaDayStartIso(dateRange.from);
+      const toIso = jakartaDayEndIso(dateRange.to);
 
-      if (!visits || visits.length === 0) return { visits: [], lines: [], restocks: [] };
+      const visits = await fetchAllRows<VisitData>(
+        (from, to) =>
+          supabase
+            .from('stock_visits')
+            .select('id, visited_at')
+            .eq('store_id', storeId)
+            .gte('visited_at', fromIso)
+            .lte('visited_at', toIso)
+            .order('visited_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+      );
 
-      const visitIds = visits.map(v => v.id);
-      const { data: lines } = await supabase
-        .from('stocktake_lines')
-        .select('visit_id, barcode, product, total_quantity')
-        .in('visit_id', visitIds);
+      if (visits.length === 0) return { visits: [], lines: [], restocks: [] };
 
-      const { data: restocks } = await supabase
-        .from('stock_restocks')
-        .select('id, received_at, barcode, product, quantity')
-        .eq('store_id', storeData.id)
-        .gte('received_at', dateRange.from + 'T00:00:00')
-        .lte('received_at', dateRange.to + 'T23:59:59')
-        .order('received_at', { ascending: true });
+      const lines = await fetchLinesForVisits<LineData>(
+        visits.map((v) => v.id),
+        'visit_id, barcode, product, total_quantity',
+      );
 
-      return { 
-        visits: (visits || []) as VisitData[], 
-        lines: (lines || []) as LineData[], 
-        restocks: (restocks || []) as RestockData[] 
-      };
+      const restocks = await fetchAllRows<RestockData>(
+        (from, to) =>
+          supabase
+            .from('stock_restocks')
+            .select('id, received_at, barcode, product, quantity')
+            .eq('store_id', storeId)
+            .gte('received_at', fromIso)
+            .lte('received_at', toIso)
+            .order('received_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+      );
+
+      return { visits, lines, restocks };
     },
     enabled: !!activeStore,
   });
@@ -108,16 +118,17 @@ export default function DailySalesReport() {
         let restockBetween = 0;
         data.restocks.forEach(r => {
           const rTime = new Date(r.date).getTime();
-          if (rTime >= new Date(start.date).getTime() && rTime <= new Date(end.date).getTime()) {
+          if (rTime > new Date(start.date).getTime() && rTime <= new Date(end.date).getTime()) {
             restockBetween += r.qty;
           }
         });
 
         const sold = (start.qty + restockBetween) - end.qty;
 
+        totalRestocked += restockBetween;
+
         if (sold > 0) {
           totalSold += sold;
-          totalRestocked += restockBetween;
           reportItems.push({
             date: end.date, product: data.product, barcode,
             startQty: start.qty, restock: restockBetween, endQty: end.qty, sold, endVisitId: end.id
@@ -150,7 +161,7 @@ export default function DailySalesReport() {
 
   const formatDateIndo = (dateString: string) => {
     const d = new Date(dateString); 
-    return d.toLocaleDateString("id-ID", { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    return d.toLocaleDateString("id-ID", { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
   };
 
   return (

@@ -11,6 +11,7 @@ import OnboardingPage from '@/pages/Onboarding';
 import ResetPasswordPage from '@/pages/ResetPassword';
 import SubscriptionPage from '@/pages/Subscription';
 import { supabase } from './supabase';
+import { clearLocalUserCaches } from '@/lib/supabase-helpers';
 import {
   ENFORCE_SUBSCRIPTION,
   hasAccess,
@@ -52,8 +53,14 @@ function Router() {
       setLoadingAuth(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
+      // Saat keluar akun: buang data akun sebelumnya (cache tampilan & cache offline)
+      // supaya tidak terlihat oleh pengguna berikutnya di perangkat yang sama.
+      if (event === 'SIGNED_OUT') {
+        queryClient.clear();
+        void clearLocalUserCaches();
+      }
     });
 
     return () => subscription.unsubscribe();

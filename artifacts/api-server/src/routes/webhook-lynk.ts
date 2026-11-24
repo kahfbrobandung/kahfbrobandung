@@ -1,62 +1,91 @@
 import { Router, type Request, type Response } from "express";
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { supabaseAdmin } from "../middlewares/auth";
 import { logger } from "../lib/logger";
+
+// ===========================================================================
+// Webhook Lynk.id — mengaktifkan / memperpanjang langganan otomatis setelah
+// pembeli membayar.
+//
+// Keamanan:
+//  - Endpoint ini publik (tanpa Bearer token). Keabsahan request dijamin oleh
+//    signature SHA-256 yang dihitung dengan LYNK_MERCHANT_KEY (rahasia).
+//  - Pemanggilan ulang (retry) dari Lynk dengan refId yang sama TIDAK
+//    memperpanjang langganan dua kali (idempotent lewat tabel payment_logs).
+// ===========================================================================
 
 const router = Router();
 
 const LYNK_MERCHANT_KEY = process.env.LYNK_MERCHANT_KEY || "";
-// Durasi langganan default (hari). Sesuaikan dengan paket di Lynk.id
-const DEFAULT_PERIOD_DAYS = Number(process.env.SUBSCRIPTION_PERIOD_DAYS || 30);
+// Durasi langganan default (hari). Sesuaikan dengan paket di Lynk.id.
+const DEFAULT_PERIOD_DAYS = Number(process.env.SUBSCRIPTION_PERIOD_DAYS || 30) || 30;
+const MAX_USER_PAGES = 50; // batas pengaman saat mencari user (50 x 1000 akun)
+
+const PAID_STATUSES = new Set(["paid", "success", "completed", "settlement"]);
 
 function validateLynkSignature(
   refId: string,
-  amount: string | number,
+  amount: string,
   messageId: string,
   receivedSignature: string,
-  secretKey: string
+  secretKey: string,
 ): boolean {
-  const signatureString = `${amount}${refId}${messageId}${secretKey}`;
-  const calculated = crypto
+  const expected = crypto
     .createHash("sha256")
-    .update(signatureString)
+    .update(`${amount}${refId}${messageId}${secretKey}`)
     .digest("hex");
-  return calculated === receivedSignature;
+
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(receivedSignature.trim().toLowerCase(), "utf8");
+  // Perbandingan waktu-konstan agar tidak bisa ditebak lewat selisih waktu.
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Cari user Supabase berdasarkan email (menelusuri semua halaman). */
+async function findUserByEmail(email: string) {
+  const perPage = 1000;
+  for (let page = 1; page <= MAX_USER_PAGES; page += 1) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    const found = data.users.find((u) => u.email?.toLowerCase() === email);
+    if (found) return found;
+    if (data.users.length < perPage) break;
+  }
+  return null;
+}
+
+function addDays(base: Date, days: number): Date {
+  const d = new Date(base);
+  d.setDate(d.getDate() + days);
+  return d;
 }
 
 /**
  * POST /api/webhooks/lynk
- * Endpoint publik — keamanan lewat signature, bukan Bearer token.
  */
 router.post("/", async (req: Request, res: Response) => {
+  let claimedRefId: string | null = null;
+
   try {
     if (!LYNK_MERCHANT_KEY) {
       logger.error("LYNK_MERCHANT_KEY belum di-set di environment");
       return res.status(500).json({ error: "Webhook belum dikonfigurasi" });
     }
 
-    const signature =
-      (req.headers["x-lynk-signature"] as string) ||
-      (req.headers["X-Lynk-Signature"] as string) ||
-      "";
+    // Node.js selalu membuat nama header menjadi huruf kecil.
+    const signature = String(req.headers["x-lynk-signature"] ?? "");
 
     // Struktur payload Lynk.id bisa sedikit berbeda antar versi.
-    // Kita ambil field yang paling umum dipakai.
     const body = req.body || {};
     const data = body.data || body;
-
     const messageData = data.message_data || data;
-    const refId =
-      messageData.refId ||
-      messageData.ref_id ||
-      data.refId ||
-      body.refId ||
-      "";
-    const messageId =
-      data.message_id ||
-      body.message_id ||
-      messageData.message_id ||
-      "";
+
+    const refId = String(
+      messageData.refId || messageData.ref_id || data.refId || body.refId || "",
+    );
+    const messageId = String(
+      data.message_id || body.message_id || messageData.message_id || "",
+    );
     const grandTotal =
       messageData?.totals?.grandTotal ??
       messageData?.grandTotal ??
@@ -64,50 +93,33 @@ router.post("/", async (req: Request, res: Response) => {
       body.amount ??
       "";
 
-    const customerEmail = (
+    const customerEmail = String(
       messageData?.customer?.email ||
-      messageData?.email ||
-      data?.customer?.email ||
-      data?.email ||
-      body?.email ||
-      ""
+        messageData?.email ||
+        data?.customer?.email ||
+        data?.email ||
+        body?.email ||
+        "",
     )
-      .toString()
       .trim()
       .toLowerCase();
 
-    const status =
-      (messageData?.status || data?.status || body?.status || "")
-        .toString()
-        .toLowerCase();
+    const status = String(messageData?.status || data?.status || body?.status || "")
+      .toLowerCase();
 
-    // Hanya proses transaksi sukses
-    const isPaid =
-      status === "paid" ||
-      status === "success" ||
-      status === "completed" ||
-      status === "settlement" ||
-      !status; // beberapa payload tidak kirim status jika sudah success event
-
-    if (!isPaid) {
+    // Hanya proses transaksi sukses (beberapa payload tidak mengirim status
+    // sama sekali jika event-nya memang pembayaran sukses).
+    if (status && !PAID_STATUSES.has(status)) {
       logger.info({ status, refId }, "Webhook Lynk diabaikan (bukan paid)");
       return res.status(200).json({ ok: true, skipped: true });
     }
 
     if (!signature || !refId || !messageId) {
-      logger.warn({ body }, "Webhook Lynk: field wajib kurang");
+      logger.warn({ hasSignature: !!signature, refId }, "Webhook Lynk: field wajib kurang");
       return res.status(400).json({ error: "Invalid payload" });
     }
 
-    const valid = validateLynkSignature(
-      String(refId),
-      String(grandTotal),
-      String(messageId),
-      signature,
-      LYNK_MERCHANT_KEY
-    );
-
-    if (!valid) {
+    if (!validateLynkSignature(refId, String(grandTotal), messageId, signature, LYNK_MERCHANT_KEY)) {
       logger.warn({ refId }, "Webhook Lynk: signature tidak valid");
       return res.status(401).json({ error: "Invalid signature" });
     }
@@ -117,45 +129,73 @@ router.post("/", async (req: Request, res: Response) => {
       return res.status(200).json({ ok: true, warning: "no_email" });
     }
 
-    // Cari user Supabase by email
-    const { data: listData, error: listError } =
-      await supabaseAdmin.auth.admin.listUsers({ perPage: 1000 });
-
-    if (listError) {
-      logger.error({ err: listError }, "Gagal list users");
-      return res.status(500).json({ error: "Internal error" });
-    }
-
-    const user = listData.users.find(
-      (u) => u.email?.toLowerCase() === customerEmail
-    );
-
-    if (!user) {
-      logger.warn(
-        { email: customerEmail, refId },
-        "Pembeli belum punya akun di app"
-      );
-      // Tetap 200 agar Lynk tidak retry terus
-      return res.status(200).json({
-        ok: true,
-        warning: "user_not_found",
-        email: customerEmail,
-      });
-    }
-
-    const now = new Date();
-    const periodEnd = new Date(now);
-    periodEnd.setDate(periodEnd.getDate() + DEFAULT_PERIOD_DAYS);
-
-    // Upsert subscriptions
-    const { data: existing } = await supabaseAdmin
-      .from("subscriptions")
-      .select("id, current_period_ends_at")
-      .eq("user_id", user.id)
+    // ---- Idempotency: jangan proses refId yang sama dua kali ----------------
+    const { data: existingLog } = await supabaseAdmin
+      .from("payment_logs")
+      .select("id")
+      .eq("lynk_ref_id", refId)
       .maybeSingle();
 
+    if (existingLog) {
+      logger.info({ refId }, "Webhook Lynk: refId sudah pernah diproses");
+      return res.status(200).json({ ok: true, duplicate: true });
+    }
+
+    const { error: claimError } = await supabaseAdmin.from("payment_logs").insert({
+      lynk_ref_id: refId,
+      user_email: customerEmail,
+      amount: Number(grandTotal) || 0,
+      status: "success",
+    });
+
+    if (!claimError) {
+      claimedRefId = refId;
+    } else if (claimError.code === "23505") {
+      return res.status(200).json({ ok: true, duplicate: true });
+    } else {
+      // Tabel payment_logs belum ada / tidak bisa ditulis: tetap lanjut agar
+      // pembeli tidak dirugikan, tapi beri peringatan keras di log.
+      logger.warn(
+        { err: claimError, refId },
+        "payment_logs tidak bisa ditulis — proteksi duplikasi webhook tidak aktif",
+      );
+    }
+
+    // ---- Cari akun pembeli ---------------------------------------------------
+    const user = await findUserByEmail(customerEmail);
+
+    if (!user) {
+      logger.warn({ email: customerEmail, refId }, "Pembeli belum punya akun di app");
+      // Lepas klaim supaya bisa diproses saat Lynk mengirim ulang setelah akun dibuat.
+      if (claimedRefId) {
+        await supabaseAdmin.from("payment_logs").delete().eq("lynk_ref_id", claimedRefId);
+        claimedRefId = null;
+      }
+      // Tetap 200 agar Lynk tidak mengulang terus-menerus.
+      return res.status(200).json({ ok: true, warning: "user_not_found", email: customerEmail });
+    }
+
+    // ---- Aktifkan / perpanjang langganan -------------------------------------
+    const now = new Date();
+
+    const { data: existing, error: selectError } = await supabaseAdmin
+      .from("subscriptions")
+      .select("id, plan_name, current_period_ends_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (selectError) throw selectError;
+
     if (existing) {
-      // Kalau masih aktif, perpanjang dari tanggal akhir yang lama
+      // Akun Owner tidak boleh diturunkan menjadi paket biasa.
+      if ((existing.plan_name ?? "").toLowerCase() === "owner") {
+        logger.info({ userId: user.id, refId }, "Akun Owner — langganan tidak diubah");
+        return res.status(200).json({ ok: true, activated: false, reason: "owner" });
+      }
+
+      // Kalau masih aktif, perpanjang dari tanggal akhir yang lama.
       let base = now;
       if (
         existing.current_period_ends_at &&
@@ -163,47 +203,47 @@ router.post("/", async (req: Request, res: Response) => {
       ) {
         base = new Date(existing.current_period_ends_at);
       }
-      const newEnd = new Date(base);
-      newEnd.setDate(newEnd.getDate() + DEFAULT_PERIOD_DAYS);
 
       const { error: updateError } = await supabaseAdmin
         .from("subscriptions")
         .update({
           status: "active",
           plan_name: "Basic",
-          current_period_ends_at: newEnd.toISOString(),
+          current_period_ends_at: addDays(base, DEFAULT_PERIOD_DAYS).toISOString(),
           updated_at: now.toISOString(),
         })
-        .eq("user_id", user.id);
+        .eq("id", existing.id);
 
-      if (updateError) {
-        logger.error({ err: updateError, userId: user.id }, "Gagal update sub");
-        return res.status(500).json({ error: "Update failed" });
-      }
+      if (updateError) throw updateError;
     } else {
-      const { error: insertError } = await supabaseAdmin
-        .from("subscriptions")
-        .insert({
-          user_id: user.id,
-          plan_name: "Basic",
-          status: "active",
-          current_period_ends_at: periodEnd.toISOString(),
-        });
+      const { error: insertError } = await supabaseAdmin.from("subscriptions").insert({
+        user_id: user.id,
+        plan_name: "Basic",
+        status: "active",
+        current_period_ends_at: addDays(now, DEFAULT_PERIOD_DAYS).toISOString(),
+      });
 
-      if (insertError) {
-        logger.error({ err: insertError, userId: user.id }, "Gagal insert sub");
-        return res.status(500).json({ error: "Insert failed" });
-      }
+      if (insertError) throw insertError;
     }
 
     logger.info(
       { userId: user.id, email: customerEmail, refId },
-      "Langganan diaktifkan via webhook Lynk.id"
+      "Langganan diaktifkan via webhook Lynk.id",
     );
 
     return res.status(200).json({ ok: true, activated: true });
   } catch (err) {
     logger.error({ err }, "Webhook Lynk error");
+
+    // Gagal di tengah jalan: lepas klaim agar percobaan ulang dari Lynk bisa diproses.
+    if (claimedRefId) {
+      try {
+        await supabaseAdmin.from("payment_logs").delete().eq("lynk_ref_id", claimedRefId);
+      } catch (cleanupErr) {
+        logger.error({ err: cleanupErr, refId: claimedRefId }, "Gagal melepas klaim payment_logs");
+      }
+    }
+
     return res.status(500).json({ error: "Internal error" });
   }
 });

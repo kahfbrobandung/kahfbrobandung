@@ -22,10 +22,25 @@ jobs:
     - name: 3. Siapkan Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: 20
+        node-version: 22
+        cache: pnpm
 
     - name: 4. Install semua paket
       run: pnpm install --no-frozen-lockfile
 
-    - name: 5. Tes Build Frontend (Cari Typo)
+    - name: 5. Cek tipe TypeScript (cari bug sebelum dipakai pelanggan)
+      # Sementara bersifat informasi (tidak menggagalkan CI). Setelah semua
+      # peringatan tipe dibereskan, hapus baris "continue-on-error" di bawah.
+      continue-on-error: true
+      run: pnpm run typecheck
+
+    - name: 6. Tes build Backend (API)
+      run: pnpm --filter @workspace/api-server build
+      env:
+        NODE_ENV: production
+
+    - name: 7. Tes build Frontend
       run: pnpm --filter @workspace/stock-opname build
+      env:
+        VITE_SUPABASE_URL: https://contoh.supabase.co
+        VITE_SUPABASE_ANON_KEY: kunci-contoh-untuk-ci

@@ -292,6 +292,7 @@ router.post("/stock-visits", async (req, res) => {
         .values(
           lines.map((line) => ({
             clientId: randomUUID(),
+            userId,
             store: store.name,
             transaction: "Koreksi SO",
             product: line.product,
@@ -514,6 +515,7 @@ router.post("/stock-restocks", async (req, res) => {
         .insert(stockEntriesTable)
         .values({
           clientId: randomUUID(),
+          userId,
           store: store.name,
           transaction: "Barang Masuk",
           product: restock.product,
@@ -616,6 +618,7 @@ router.patch("/stock-restocks/:id/invoice", async (req, res): Promise<void> => {
         .insert(stockEntriesTable)
         .values({
           clientId: randomUUID(),
+          userId,
           store: store.name,
           transaction: "Koreksi Faktur",
           product: updated.product,
@@ -630,6 +633,7 @@ router.patch("/stock-restocks/:id/invoice", async (req, res): Promise<void> => {
         .onConflictDoUpdate({
           target: [stockEntriesTable.sourceType, stockEntriesTable.sourceId],
           set: {
+            userId,
             store: store.name,
             transaction: "Koreksi Faktur",
             product: updated.product,

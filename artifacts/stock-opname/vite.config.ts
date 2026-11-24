@@ -18,27 +18,23 @@ export default defineConfig({
     // --- KONFIGURASI PWA DIMULAI DI SINI ---
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'Erlangga - Sistem Pencatatan Stok',
         short_name: 'Erlangga',
         description: 'Aplikasi Stock Opname dan Pencatatan Stok',
-        theme_color: '#0284c7', // Warna biru Sky-600
-        background_color: '#f0f9ff', // Warna latar Sky-50
-        display: 'standalone', // Menghilangkan address bar browser
+        lang: 'id',
+        start_url: '/',
+        scope: '/',
+        theme_color: '#0284c7', // sky-600
+        background_color: '#f0f9ff', // sky-50
+        display: 'standalone', // tanpa address bar browser
         orientation: 'portrait',
         icons: [
-          {
-            src: 'favicon.png', // Menggunakan favicon yang sudah ada di folder public
-            sizes: '192x192',
-            type: 'image/png'
-          },
-          {
-            src: 'favicon.png', // Menggunakan favicon yang sudah ada di folder public
-            sizes: '512x512',
-            type: 'image/png'
-          }
-        ]
+          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],

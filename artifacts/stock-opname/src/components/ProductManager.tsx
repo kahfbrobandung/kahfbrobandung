@@ -1,9 +1,23 @@
 import { useState, useRef } from "react";
-import { Product, useProducts } from "@/hooks/useProducts";
+import type { Product } from "@/hooks/useProducts";
 import { Package, Plus, Trash2, Upload, Download, Edit2, Check, X, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace }: ReturnType<typeof useProducts>) {
+// Terjemahkan error database menjadi pesan yang mudah dipahami pengguna.
+function friendlyError(err: any): string {
+  if (err?.code === '23505') return 'Barcode ini sudah terdaftar di daftar produk Anda.';
+  return err?.message || 'Terjadi kesalahan. Coba lagi.';
+}
+
+interface ProductManagerProps {
+  products: Product[];
+  onAdd: (product: Product) => Promise<void>;
+  onRemove: (barcode: string) => Promise<void>;
+  onUpdate: (oldBarcode: string, product: Product) => Promise<void>;
+  onReplace: (products: Product[]) => Promise<void>;
+}
+
+export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace }: ProductManagerProps) {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(true); // Buka otomatis agar user langsung lihat
   const [newName, setNewName] = useState("");
@@ -18,25 +32,47 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isImporting, setIsImporting] = useState(false); // State untuk indikator loading
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newBarcode.trim()) return toast({ title: "Peringatan", description: "Nama dan Barcode wajib diisi.", variant: "destructive" });
-    onAdd({ name: newName.trim(), barcode: newBarcode.trim(), category: newCategory.trim() || 'Umum' });
-    setNewName(""); setNewBarcode(""); setNewCategory("");
-    toast({ title: "Berhasil", description: "Produk ditambahkan ke Cloud." });
+    try {
+      await onAdd({ name: newName.trim(), barcode: newBarcode.trim(), category: newCategory.trim() || 'Umum' });
+      setNewName(""); setNewBarcode(""); setNewCategory("");
+      toast({ title: "Berhasil", description: "Produk ditambahkan ke Cloud." });
+    } catch (err: any) {
+      toast({ title: "Gagal menambah produk", description: friendlyError(err), variant: "destructive" });
+    }
   };
 
-  const handleEditSubmit = (oldBarcode: string) => {
+  const handleEditSubmit = async (oldBarcode: string) => {
     if (!editName.trim() || !editBarcode.trim()) return;
-    onUpdate(oldBarcode, { name: editName.trim(), barcode: editBarcode.trim(), category: editCategory.trim() || 'Umum' });
-    setEditingBarcode(null);
+    try {
+      await onUpdate(oldBarcode, { name: editName.trim(), barcode: editBarcode.trim(), category: editCategory.trim() || 'Umum' });
+      setEditingBarcode(null);
+    } catch (err: any) {
+      toast({ title: "Gagal menyimpan perubahan", description: friendlyError(err), variant: "destructive" });
+    }
+  };
+
+  const handleRemove = async (p: Product) => {
+    if (!window.confirm(`Hapus produk "${p.name}"?`)) return;
+    try {
+      await onRemove(p.barcode);
+    } catch (err: any) {
+      toast({ title: "Gagal menghapus produk", description: friendlyError(err), variant: "destructive" });
+    }
   };
 
   // FUNGSI IMPOR JSON (VERSI FINAL - ANTI DUPLIKAT & ANTI SPASI)
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+
+    if (!window.confirm("Impor akan MENGGANTI seluruh daftar produk saat ini dengan isi file. Lanjutkan?")) {
+      e.target.value = '';
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = async (event) => {
       setIsImporting(true); // Mulai loading
@@ -68,8 +104,9 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
   };
 
   const handleExportCSV = () => {
-    const csv = ["Nama,Barcode,Kategori", ...products.map(p => `${p.name},${p.barcode},${p.category || 'Umum'}`)].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const cell = (value: string) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = ["Nama,Barcode,Kategori", ...products.map(p => [cell(p.name), cell(p.barcode), cell(p.category || 'Umum')].join(','))].join('\r\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = 'produk_erlangga.csv'; a.click(); URL.revokeObjectURL(url);
@@ -153,7 +190,7 @@ export function ProductManager({ products, onAdd, onRemove, onUpdate, onReplace 
                     </div>
                     <div className="flex shrink-0">
                       <button onClick={() => { setEditingBarcode(p.barcode); setEditName(p.name); setEditBarcode(p.barcode); setEditCategory(p.category || ''); }} className="p-1.5 text-slate-400 hover:text-sky-600"><Edit2 size={14} /></button>
-                      <button onClick={() => onRemove(p.barcode)} className="p-1.5 text-red-400 hover:text-red-600"><Trash2 size={14} /></button>
+                      <button onClick={() => handleRemove(p)} className="p-1.5 text-red-400 hover:text-red-600"><Trash2 size={14} /></button>
                     </div>
                   </>
                 )}
