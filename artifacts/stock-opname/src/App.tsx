@@ -181,7 +181,7 @@ function Router() {
   if (hasStore === false) {
     return (
       <Switch>
-        <Route path="/onboarding" component={OnboardingPage} />
+        <Route path="/onboarding">{() => <OnboardingPage onCreated={() => setHasStore(true)} />}</Route>
         <Route path="/reset-password" component={ResetPasswordPage} />
         <Route><Redirect to="/onboarding" /></Route>
       </Switch>
