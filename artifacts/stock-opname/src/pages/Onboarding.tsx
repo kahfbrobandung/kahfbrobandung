@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import { Store, Loader2, AlertCircle } from 'lucide-react';
 
-export default function Onboarding() {
+export default function Onboarding({ onCreated }: { onCreated?: () => void }) {
   const [name, setName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -61,6 +61,8 @@ export default function Onboarding() {
         description: `Selamat datang di ${cleanName}.` 
       });
       
+      // Beri tahu App bahwa toko sudah ada, supaya tidak dipaksa kembali ke halaman ini.
+      onCreated?.();
       setLocation('/');
       
     } catch (error: any) {
