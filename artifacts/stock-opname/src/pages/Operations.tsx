@@ -64,8 +64,12 @@ export default function Operations() {
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const isSyncingRef = useRef(false);
   const userIdRef = useRef<string | null>(null);
+  const [draftUserId, setDraftUserId] = useState<string | null>(null);
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { userIdRef.current = data.session?.user?.id ?? null; });
+    supabase.auth.getSession().then(({ data }) => {
+      userIdRef.current = data.session?.user?.id ?? null;
+      setDraftUserId(userIdRef.current);
+    });
   }, []);
 
   const [visitProductSelection, setVisitProductSelection] = useState("");
@@ -78,6 +82,42 @@ export default function Operations() {
   const [isRestockDropdownOpen, setIsRestockDropdownOpen] = useState(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
+
+  // Draf keranjang disimpan otomatis di HP (per akun & toko) supaya tidak hilang
+  // saat aplikasi ditutup sistem, misalnya ketika pindah ke kalkulator atau aplikasi lain.
+  const draftKey = draftUserId && activeStore ? `stocku:draft:${draftUserId}:${activeStore}` : null;
+  const loadedDraftKey = useRef<string | null>(null);
+
+  // PENTING: efek simpan harus dideklarasikan SEBELUM efek pulihkan, agar saat toko
+  // berganti isi keranjang toko lama tidak tertulis ke draf toko baru.
+  useEffect(() => {
+    if (!draftKey || loadedDraftKey.current !== draftKey) return;
+    try {
+      if (cart.length > 0) localStorage.setItem(draftKey, JSON.stringify(cart));
+      else localStorage.removeItem(draftKey);
+    } catch { /* penyimpanan penuh/diblokir: abaikan */ }
+  }, [cart, draftKey]);
+
+  useEffect(() => {
+    loadedDraftKey.current = null;
+    if (!draftKey) return;
+    let restored: CartItem[] = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(draftKey) || "[]");
+      if (Array.isArray(raw)) {
+        restored = raw.filter((i: any) =>
+          i && typeof i.barcode === "string" && typeof i.product === "string" &&
+          Number.isFinite(i.quantity) && i.quantity > 0
+        );
+      }
+    } catch { restored = []; }
+    setCart(restored);
+    loadedDraftKey.current = draftKey;
+    if (restored.length > 0) {
+      toast({ title: "Draf dipulihkan", description: `${restored.length} barang yang belum dikunci dikembalikan.` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
   const [customProducts, setCustomProducts] = useState<{ barcode: string; name: string }[]>([]);
 
   const [restockSearch, setRestockSearch] = useState("");
