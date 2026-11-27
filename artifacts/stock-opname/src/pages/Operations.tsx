@@ -8,7 +8,7 @@ import { useProducts } from "@/hooks/useProducts";
 import { useStoreName } from "@/hooks/useStoreName";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/supabase";
-import { getStoreIdByName } from "@/lib/supabase-helpers";
+import { getStoreIdByName, readStoredSession } from "@/lib/supabase-helpers";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { ArrowLeft, Boxes, Camera, ClipboardCheck, PackagePlus, Plus, Trash2, ShoppingCart, CheckCircle2, Search, WifiOff, RefreshCw } from "lucide-react";
@@ -67,7 +67,7 @@ export default function Operations() {
   const [draftUserId, setDraftUserId] = useState<string | null>(null);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
-      userIdRef.current = data.session?.user?.id ?? null;
+      userIdRef.current = data.session?.user?.id ?? readStoredSession()?.user.id ?? null;
       setDraftUserId(userIdRef.current);
     });
   }, []);

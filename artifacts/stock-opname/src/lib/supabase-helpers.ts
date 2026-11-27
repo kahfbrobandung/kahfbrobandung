@@ -108,3 +108,20 @@ export async function clearLocalUserCaches(): Promise<void> {
     console.warn('Gagal membersihkan cache lokal:', err);
   }
 }
+
+
+/**
+ * Sesi login yang tersimpan di HP. Dipakai saat offline: Supabase mencoba memperbarui
+ * token yang kedaluwarsa lewat internet, dan jika gagal, getSession() mengembalikan
+ * "tidak login" padahal pengguna sebenarnya masih login.
+ */
+export function readStoredSession(): { user: { id: string } } | null {
+  try {
+    const ref = new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0];
+    const raw = localStorage.getItem(`sb-${ref}-auth-token`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.user?.id ? parsed : null;
+  } catch {
+    return null;
+  }
+}
