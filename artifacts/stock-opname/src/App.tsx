@@ -11,7 +11,7 @@ import OnboardingPage from '@/pages/Onboarding';
 import ResetPasswordPage from '@/pages/ResetPassword';
 import SubscriptionPage from '@/pages/Subscription';
 import { supabase } from './supabase';
-import { clearLocalUserCaches } from '@/lib/supabase-helpers';
+import { clearLocalUserCaches, readStoredSession } from '@/lib/supabase-helpers';
 import {
   ENFORCE_SUBSCRIPTION,
   hasAccess,
@@ -50,7 +50,8 @@ function Router() {
   useEffect(() => {
     // 1. Cek Sesi Login
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
+      // Offline: pakai sesi yang tersimpan di HP agar pengguna tidak dilempar ke halaman login.
+      setSession(session ?? (navigator.onLine ? null : (readStoredSession() as any)));
       setLoadingAuth(false);
     });
 
@@ -77,11 +78,18 @@ function Router() {
         .eq('user_id', session.user.id)
         .limit(1)
         .then(({ data, error }) => {
+          const cacheKey = `stocku:hasStore:${session.user.id}`;
           if (error) {
+            // Gagal cek (mis. offline): jika sebelumnya pernah terbukti punya toko,
+            // jangan paksa pengguna kembali ke halaman buat toko.
             console.error("Gagal cek toko dari Supabase:", error.message);
-            setHasStore(false);
+            let known = false;
+            try { known = localStorage.getItem(cacheKey) === '1'; } catch { /* abaikan */ }
+            setHasStore(known);
           } else {
-            setHasStore(data && data.length > 0);
+            const has = !!(data && data.length > 0);
+            try { if (has) localStorage.setItem(cacheKey, '1'); } catch { /* abaikan */ }
+            setHasStore(has);
           }
         });
     } else {
