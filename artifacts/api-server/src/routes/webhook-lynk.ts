@@ -41,8 +41,19 @@ function validateLynkSignature(
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Cari user Supabase berdasarkan email (menelusuri semua halaman). */
-async function findUserByEmail(email: string) {
+/**
+ * Cari user Supabase berdasarkan email.
+ * Jalur cepat: fungsi database get_user_id_by_email (satu query). Kalau fungsinya
+ * belum ada / gagal, jatuh ke penelusuran semua halaman lewat Auth Admin API.
+ */
+async function findUserByEmail(email: string): Promise<{ id: string } | null> {
+  try {
+    const { data, error } = await supabaseAdmin.rpc("get_user_id_by_email", { p_email: email });
+    if (!error) return data ? { id: String(data) } : null;
+    logger.warn({ err: error }, "get_user_id_by_email gagal, pakai cara lambat");
+  } catch (err) {
+    logger.warn({ err }, "get_user_id_by_email error, pakai cara lambat");
+  }
   const perPage = 1000;
   for (let page = 1; page <= MAX_USER_PAGES; page += 1) {
     const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
@@ -68,26 +79,29 @@ router.post("/", async (req: Request, res: Response) => {
 
   // Catat setiap panggilan (best-effort; tidak boleh menggagalkan webhook) agar
   // penyebab aktivasi yang gagal bisa ditelusuri, dan ada bukti audit.
-  let eventId: string | null = null;
-  try {
-    const { data: ev } = await supabaseAdmin
+  // Dijalankan paralel dengan proses utama (tidak ditunggu) supaya balasan ke Lynk
+  // secepat mungkin; batas waktu Lynk hanya 5 detik.
+  const eventIdPromise: Promise<string | null> = Promise.resolve(
+    supabaseAdmin
       .from("webhook_events")
       .insert({ has_signature: !!req.headers["x-lynk-signature"], body: req.body ?? null })
       .select("id")
-      .single();
-    eventId = ev?.id ?? null;
-  } catch (err) {
-    logger.warn({ err }, "Gagal mencatat webhook_events");
-  }
+      .single(),
+  )
+    .then(({ data }) => data?.id ?? null)
+    .catch((err) => {
+      logger.warn({ err }, "Gagal mencatat webhook_events");
+      return null;
+    });
   res.on("finish", () => {
-    if (!eventId) return;
-    void supabaseAdmin
-      .from("webhook_events")
-      .update({ status_code: res.statusCode })
-      .eq("id", eventId)
-      .then(({ error }) => {
-        if (error) logger.warn({ err: error }, "Gagal memperbarui webhook_events");
-      });
+    void eventIdPromise.then(async (eventId) => {
+      if (!eventId) return;
+      const { error } = await supabaseAdmin
+        .from("webhook_events")
+        .update({ status_code: res.statusCode })
+        .eq("id", eventId);
+      if (error) logger.warn({ err: error }, "Gagal memperbarui webhook_events");
+    });
   });
 
   try {
@@ -154,17 +168,7 @@ router.post("/", async (req: Request, res: Response) => {
     }
 
     // ---- Idempotency: jangan proses refId yang sama dua kali ----------------
-    const { data: existingLog } = await supabaseAdmin
-      .from("payment_logs")
-      .select("id")
-      .eq("lynk_ref_id", refId)
-      .maybeSingle();
-
-    if (existingLog) {
-      logger.info({ refId }, "Webhook Lynk: refId sudah pernah diproses");
-      return res.status(200).json({ ok: true, duplicate: true });
-    }
-
+    // Cukup satu insert: kolom lynk_ref_id unik, jadi refId yang sama ditolak (kode 23505).
     const { error: claimError } = await supabaseAdmin.from("payment_logs").insert({
       lynk_ref_id: refId,
       user_email: customerEmail,

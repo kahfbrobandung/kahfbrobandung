@@ -10,6 +10,7 @@ import LoginPage from '@/pages/Login';
 import OnboardingPage from '@/pages/Onboarding';
 import ResetPasswordPage from '@/pages/ResetPassword';
 import SubscriptionPage from '@/pages/Subscription';
+import LegalPage from '@/pages/Legal';
 import { supabase } from './supabase';
 import { clearLocalUserCaches, readStoredSession } from '@/lib/supabase-helpers';
 import {
@@ -171,6 +172,8 @@ function Router() {
       <Switch>
         <Route path="/login" component={LoginPage} />
         <Route path="/reset-password" component={ResetPasswordPage} />
+        <Route path="/syarat">{() => <LegalPage type="terms" />}</Route>
+        <Route path="/privasi">{() => <LegalPage type="privacy" />}</Route>
         <Route><Redirect to="/login" /></Route>
       </Switch>
     );
@@ -191,6 +194,8 @@ function Router() {
       <Switch>
         <Route path="/onboarding">{() => <OnboardingPage onCreated={() => setHasStore(true)} />}</Route>
         <Route path="/reset-password" component={ResetPasswordPage} />
+        <Route path="/syarat">{() => <LegalPage type="terms" />}</Route>
+        <Route path="/privasi">{() => <LegalPage type="privacy" />}</Route>
         <Route><Redirect to="/onboarding" /></Route>
       </Switch>
     );
@@ -219,6 +224,8 @@ function Router() {
         <Switch>
           <Route path="/subscription" component={SubscriptionPage} />
           <Route path="/reset-password" component={ResetPasswordPage} />
+        <Route path="/syarat">{() => <LegalPage type="terms" />}</Route>
+        <Route path="/privasi">{() => <LegalPage type="privacy" />}</Route>
           <Route><Redirect to="/subscription" /></Route>
         </Switch>
       </>
@@ -235,6 +242,8 @@ function Router() {
           <Route path="/dashboard" component={DailySalesReport} />
           <Route path="/subscription" component={SubscriptionPage} />
           <Route path="/reset-password" component={ResetPasswordPage} />
+        <Route path="/syarat">{() => <LegalPage type="terms" />}</Route>
+        <Route path="/privasi">{() => <LegalPage type="privacy" />}</Route>
           <Route path="/login"><Redirect to="/" /></Route>
           <Route component={NotFound} />
         </Switch>
