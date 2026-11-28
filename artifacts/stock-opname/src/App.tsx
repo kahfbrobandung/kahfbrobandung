@@ -235,7 +235,7 @@ function Router() {
   // Jika User Sudah Punya Toko (Halaman Utama)
   return (
     <>
-      <div className="pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+      <div className="pb-[calc(4.5rem+env(safe-area-inset-bottom)*0.4)]">
         <Switch>
           <Route path="/" component={HomePage} />
           <Route path="/operasional" component={OperationsPage} />
