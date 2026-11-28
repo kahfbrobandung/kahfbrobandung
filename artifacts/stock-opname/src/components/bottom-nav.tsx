@@ -33,11 +33,12 @@ export function BottomNav() {
   const typing = useTyping();
   if (typing) return null;
 
+  // Hanya 40% area aman iPhone yang dipakai: cukup menjauhi indikator Home tanpa ruang kosong.
   return (
     <nav
       aria-label="Menu utama"
       className="fixed inset-x-0 bottom-0 z-40 flex justify-center border-t border-sky-100 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      style={{ paddingBottom: "max(4px, calc(env(safe-area-inset-bottom) * 0.4))" }}
     >
       <ul className="m-0 flex w-full max-w-md list-none p-0">
         {ITEMS.map(({ href, label, Icon }) => {
@@ -48,7 +49,7 @@ export function BottomNav() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={
-                  "flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold transition-colors " +
+                  "flex flex-col items-center gap-0.5 pt-1.5 pb-1 text-[11px] font-semibold transition-colors " +
                   (active
                     ? "text-sky-700 dark:text-sky-300"
                     : "text-slate-500 hover:text-sky-700 dark:text-slate-400")
