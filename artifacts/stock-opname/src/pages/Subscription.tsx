@@ -455,6 +455,11 @@ export default function Subscription() {
             </div>
           </div>
         )}
+        <p className="mt-2 text-center text-xs text-slate-500">
+          <Link href="/syarat" className="font-semibold text-sky-700 underline">Syarat Layanan</Link>
+          {" · "}
+          <Link href="/privasi" className="font-semibold text-sky-700 underline">Kebijakan Privasi</Link>
+        </p>
       </main>
     </div>
   );

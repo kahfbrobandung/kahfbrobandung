@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -199,6 +199,12 @@ export default function Login() {
                   {isRegister ? "Sudah punya akun? Masuk" : "Belum punya akun? Daftar"}
                 </button>
               </div>
+              <p className="mt-4 text-center text-xs text-slate-500">
+                Dengan memakai Stocku, Anda menyetujui{" "}
+                <Link href="/syarat" className="font-semibold text-sky-700 underline">Syarat Layanan</Link>
+                {" "}dan{" "}
+                <Link href="/privasi" className="font-semibold text-sky-700 underline">Kebijakan Privasi</Link>.
+              </p>
             </>
           )}
 
