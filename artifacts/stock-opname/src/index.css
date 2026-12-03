@@ -402,3 +402,13 @@
     max-height: none !important;
   }
 }
+
+/* iPhone: input tanggal punya lebar bawaan yang bisa membuat halaman melebar. */
+input[type="datetime-local"],
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}

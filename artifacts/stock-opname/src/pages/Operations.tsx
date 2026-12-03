@@ -382,7 +382,7 @@ export default function Operations() {
   };
 
   return (
-    <main className="min-h-[100dvh] bg-sky-50/50 dark:bg-slate-950 px-4 pb-6 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] text-slate-800 dark:text-slate-100 sm:px-6">
+    <main className="min-h-[100dvh] overflow-x-clip bg-sky-50/50 dark:bg-slate-950 px-4 pb-6 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] text-slate-800 dark:text-slate-100 sm:px-6">
       <div className="mx-auto max-w-5xl">
         {(!isOnline || pendingSyncCount > 0) && (
           <div className={`mb-4 rounded-xl p-3 flex items-center justify-between text-sm font-bold shadow-sm border ${!isOnline ? "bg-red-50 text-red-700 border-red-200" : "bg-sky-100 text-sky-800 border-sky-200"}`}>
@@ -407,8 +407,8 @@ export default function Operations() {
         </div>
 
         {activeTab === "visit" ? (
-          <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
-            <section className="flex flex-col gap-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_0.9fr]">
+            <section className="min-w-0 flex flex-col gap-6">
               <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
                 <h2 className="font-serif text-xl font-bold mb-4">Scan & Hitung</h2>
                 <Form {...visitCartForm}>
@@ -455,7 +455,7 @@ export default function Operations() {
               </div>
             </section>
 
-            <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm h-fit">
+            <section className="min-w-0 rounded-2xl border border-sky-100 bg-white p-5 shadow-sm h-fit">
               <h2 className="font-serif text-xl font-bold border-b border-sky-50 pb-3 mb-4">Riwayat Kunjungan</h2>
               <p className="mb-4 text-xs font-medium text-sky-600">{activeStore ? `Toko: ${activeStore}` : "Pilih toko terlebih dahulu."}</p>
               {isVisitLoading ? (<div className="space-y-3 py-3"><div className="h-16 animate-pulse rounded-xl bg-sky-100" /><div className="h-16 animate-pulse rounded-xl bg-sky-100" /></div>) : visitHistory.length === 0 ? (<div className="rounded-xl border border-dashed border-sky-100 px-4 py-7 text-center text-sm text-sky-500">Belum ada data.</div>) : (
@@ -467,11 +467,12 @@ export default function Operations() {
             </section>
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[0.9fr_1fr]">
-            <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm h-fit">
-              <h2 className="font-serif text-xl font-bold mb-4 border-b border-sky-50 pb-3">Catat Barang Masuk</h2>
-              <Form {...restockForm}>
-                <form onSubmit={onSaveRestock} className="space-y-4">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[0.9fr_1fr]">
+            <section className="min-w-0 h-fit">
+                            <Form {...restockForm}>
+                <form onSubmit={onSaveRestock} className="flex flex-col gap-6">
+                  <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm space-y-4">
+                  <h2 className="font-serif text-xl font-bold">Catat Barang Masuk</h2>
                   <div className="relative">
                     <label className="mb-2 block text-sm font-bold">Cari / Scan Produk</label>
                     <div className="flex gap-2">
@@ -487,16 +488,21 @@ export default function Operations() {
                       </div>
                     )}
                   </div>
-                  <FormField control={restockForm.control} name="product" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Nama Produk</FormLabel><FormControl><input {...field} onChange={(e) => { setRestockProductSelection(""); field.onChange(e); }} placeholder="Nama produk" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
-                  <FormField control={restockForm.control} name="quantity" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold text-sky-700">Jumlah Diterima</FormLabel><FormControl><input {...field} type="number" min="1" inputMode="numeric" placeholder="0" className="h-12 w-full rounded-xl border-2 border-sky-300 bg-sky-50/50 px-3 text-center text-xl font-bold text-sky-700 focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField control={restockForm.control} name="product" render={({ field }) => (<FormItem><FormLabel className="text-xs font-semibold text-sky-600">Nama Produk</FormLabel><FormControl><input {...field} onChange={(e) => { setRestockProductSelection(""); field.onChange(e); }} placeholder="Nama produk" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
+                  <FormField control={restockForm.control} name="quantity" render={({ field }) => (<FormItem><FormLabel className="text-xs font-bold text-sky-700">Jumlah Diterima</FormLabel><FormControl><input {...field} type="number" min="1" inputMode="numeric" placeholder="0" className="h-12 w-full rounded-xl border-2 border-sky-300 bg-sky-50/50 px-3 text-center text-xl font-bold text-sky-700 focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
+                  </div>
+                  </div>
+                  <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm space-y-4">
                   <FormField control={restockForm.control} name="receivedAt" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Waktu Diterima</FormLabel><FormControl><input {...field} type="datetime-local" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <FormField control={restockForm.control} name="note" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Catatan (Opsional)</FormLabel><FormControl><textarea {...field} rows={2} maxLength={500} placeholder="Contoh: pengiriman pagi" className="w-full resize-y rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <button type="submit" disabled={!activeStore || restockForm.formState.isSubmitting} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white shadow-md hover:bg-sky-700 disabled:opacity-50"><PackagePlus className="h-5 w-5" />{isOnline ? "Simpan Barang Masuk" : "Simpan (Offline)"}</button>
+                  </div>
                 </form>
               </Form>
             </section>
 
-            <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm h-fit">
+            <section className="min-w-0 rounded-2xl border border-sky-100 bg-white p-5 shadow-sm h-fit">
               <h2 className="font-serif text-xl font-bold border-b border-sky-50 pb-3 mb-4">Riwayat Masuk</h2>
               <p className="mb-4 text-xs font-medium text-sky-600">{activeStore ? `Toko: ${activeStore}` : "Semua toko."}</p>
               <label className="mb-4 block"><span className="sr-only">Cari</span><input type="search" value={restockSearch} onChange={(e) => { setRestockSearch(e.target.value); setRestockDisplayLimit(5); }} placeholder="Cari produk..." className="h-10 w-full rounded-lg border border-sky-200 bg-sky-50 px-3 text-sm focus:border-sky-500 outline-none" /></label>
