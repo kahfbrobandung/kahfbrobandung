@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect, type FormEvent } from "react";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -38,6 +38,7 @@ type VisitFormValues = z.infer<typeof visitFormSchema>;
 type RestockFormValues = z.infer<typeof restockFormSchema>;
 
 type CartItem = { barcode: string; product: string; quantity: number };
+type RestockCartItem = CartItem & { clientId: string };
 type OfflineAction = { id: string; type: "visit" | "restock"; data: any; userId?: string };
 
 function localDateTime() {
@@ -118,6 +119,38 @@ export default function Operations() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+  // Keranjang barang masuk. Tiap baris punya clientId sendiri agar kirim ulang tidak menggandakan data.
+  const [restockCart, setRestockCart] = useState<RestockCartItem[]>([]);
+  const [isLockingRestock, setIsLockingRestock] = useState(false);
+  const restockDraftKey = draftKey ? `${draftKey}:masuk` : null;
+  const loadedRestockDraftKey = useRef<string | null>(null);
+
+  // Urutan sama seperti draf SO: simpan dulu, baru pulihkan.
+  useEffect(() => {
+    if (!restockDraftKey || loadedRestockDraftKey.current !== restockDraftKey) return;
+    try {
+      if (restockCart.length > 0) localStorage.setItem(restockDraftKey, JSON.stringify(restockCart));
+      else localStorage.removeItem(restockDraftKey);
+    } catch { /* penyimpanan penuh/diblokir: abaikan */ }
+  }, [restockCart, restockDraftKey]);
+
+  useEffect(() => {
+    loadedRestockDraftKey.current = null;
+    let restored: RestockCartItem[] = [];
+    if (restockDraftKey) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(restockDraftKey) || "[]");
+        if (Array.isArray(raw)) {
+          restored = raw.filter((i: any) =>
+            i && typeof i.clientId === "string" && typeof i.barcode === "string" && typeof i.product === "string" &&
+            Number.isFinite(i.quantity) && i.quantity > 0
+          );
+        }
+      } catch { restored = []; }
+    }
+    setRestockCart(restored);
+    loadedRestockDraftKey.current = restockDraftKey;
+  }, [restockDraftKey]);
   const [customProducts, setCustomProducts] = useState<{ barcode: string; name: string }[]>([]);
 
   const [restockSearch, setRestockSearch] = useState("");
@@ -132,7 +165,6 @@ export default function Operations() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const visitClientId = useRef<string | null>(null);
-  const restockClientId = useRef<string | null>(null);
 
   // Cari ID toko milik akun yang sedang login. `name` boleh diisi untuk toko lain
   // (dipakai saat sinkronisasi antrean offline, agar data masuk ke toko yang benar).
@@ -283,13 +315,14 @@ export default function Operations() {
     return () => { window.removeEventListener("online", handleOnline); window.removeEventListener("offline", handleOffline); };
   }, []);
 
-  const saveToOfflineQueue = (type: "visit" | "restock", data: any) => {
+  const saveToOfflineQueue = (type: "visit" | "restock", ...entries: any[]) => {
     try {
       const queue: OfflineAction[] = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
-      queue.push({ id: crypto.randomUUID(), type, data, userId: userIdRef.current ?? undefined });
+      for (const data of entries) queue.push({ id: crypto.randomUUID(), type, data, userId: userIdRef.current ?? undefined });
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
       updatePendingCount();
-    } catch { toast({ title: "Gagal menyimpan offline", description: "Memori HP mungkin penuh.", variant: "destructive" }); }
+      return true;
+    } catch { toast({ title: "Gagal menyimpan offline", description: "Memori HP mungkin penuh.", variant: "destructive" }); return false; }
   };
 
   const handleSelectVisitProduct = (product: { barcode: string; name: string }) => {
@@ -354,22 +387,59 @@ export default function Operations() {
     } catch (error: any) { toast({ title: "Gagal menyimpan", description: error.message, variant: "destructive" }); }
   });
 
-  const onSaveRestock = restockForm.handleSubmit(async (values) => {
+  const onAddToRestockCart = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!(await restockForm.trigger(["barcode", "product", "quantity"]))) {
+      if (!restockForm.getValues("barcode").trim()) toast({ title: "Pilih atau scan produk dulu", variant: "destructive" });
+      return;
+    }
+    const values = restockForm.getValues();
+    const item = { clientId: crypto.randomUUID(), barcode: values.barcode.trim(), product: values.product.trim(), quantity: Number(values.quantity) };
+    setRestockCart((prev) => [...prev, item]);
+    restockForm.resetField("barcode"); restockForm.resetField("product"); restockForm.resetField("quantity");
+    setRestockProductSelection(""); setRestockSearchQuery("");
+    toast({ title: "Masuk Keranjang", description: `+${item.quantity} unit ${item.product}` });
+  };
+
+  const onLockRestock = async () => {
     if (!activeStore) return toast({ title: "Pilih toko dulu", variant: "destructive" });
-    restockClientId.current ??= crypto.randomUUID();
-    const payload = { clientId: restockClientId.current, store: activeStore, product: values.product.trim(), barcode: values.barcode.trim(), quantity: Number(values.quantity), receivedAt: new Date(values.receivedAt).toISOString(), note: values.note.trim() || null };
+    if (restockCart.length === 0) return toast({ title: "Keranjang kosong. Input barang dulu.", variant: "destructive" });
+    if (!(await restockForm.trigger(["receivedAt", "note"]))) return;
+    const values = restockForm.getValues();
+    const receivedAt = new Date(values.receivedAt).toISOString();
+    const note = values.note.trim() || null;
+    const items = restockCart;
+    const finish = () => {
+      setRestockCart([]); setRestockProductSelection(""); setRestockSearchQuery("");
+      restockForm.reset({ barcode: "", product: "", quantity: "", receivedAt: localDateTime(), note: "" });
+    };
 
-    if (!isOnline) { saveToOfflineQueue("restock", payload); restockClientId.current = null; setRestockProductSelection(""); setRestockSearchQuery(""); restockForm.reset({ barcode: "", product: "", quantity: "", receivedAt: localDateTime(), note: "" }); return toast({ title: "Tersimpan di HP (Offline)" }); }
+    if (!isOnline) {
+      const saved = saveToOfflineQueue("restock", ...items.map((item) => ({ ...item, store: activeStore, receivedAt, note })));
+      if (!saved) return;
+      finish();
+      return toast({ title: "Tersimpan di HP (Offline)" });
+    }
 
+    setIsLockingRestock(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const storeId = await getStoreId(); if (!storeId) throw new Error("Toko tidak ditemukan atau koneksi bermasalah. Coba lagi.");
-      const { error } = await supabase.from('stock_restocks').insert({ store_id: storeId, product: payload.product, barcode: payload.barcode, quantity: payload.quantity, received_at: payload.receivedAt, note: payload.note, client_id: payload.clientId, user_id: session?.user?.id });
-      if (error) throw error;
-      restockClientId.current = null; setRestockProductSelection(""); setRestockSearchQuery(""); restockForm.reset({ barcode: "", product: "", quantity: "", receivedAt: localDateTime(), note: "" }); refreshAffectedData();
-      toast({ title: "Barang masuk tersimpan", description: `+${payload.quantity} unit ${payload.product}` });
+      const rows = items.map((item) => ({ store_id: storeId, product: item.product, barcode: item.barcode, quantity: item.quantity, received_at: receivedAt, note, client_id: item.clientId, user_id: session?.user?.id }));
+      const { error } = await supabase.from('stock_restocks').insert(rows);
+      if (error) {
+        if (error.code !== '23505') throw error;
+        // Sebagian sudah pernah terkirim: kirim satu per satu dan lewati yang sudah ada.
+        for (const row of rows) {
+          const { error: rowError } = await supabase.from('stock_restocks').insert(row);
+          if (rowError && rowError.code !== '23505') throw rowError;
+        }
+      }
+      finish(); refreshAffectedData();
+      toast({ title: "Barang Masuk Dikunci!", description: `${items.length} barang tersimpan.` });
     } catch (error: any) { toast({ title: "Gagal menyimpan", description: error.message, variant: "destructive" }); }
-  });
+    finally { setIsLockingRestock(false); }
+  };
 
   const onDeleteVisit = async (id: string) => {
     if (!window.confirm("Hapus kunjungan stok ini?")) return;
@@ -470,7 +540,7 @@ export default function Operations() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[0.9fr_1fr]">
             <section className="min-w-0 h-fit">
                             <Form {...restockForm}>
-                <form onSubmit={onSaveRestock} className="flex flex-col gap-6">
+                <form onSubmit={onAddToRestockCart} className="flex flex-col gap-6">
                   <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm space-y-4">
                   <h2 className="font-serif text-xl font-bold">Catat Barang Masuk</h2>
                   <div className="relative">
@@ -492,11 +562,18 @@ export default function Operations() {
                     <FormField control={restockForm.control} name="product" render={({ field }) => (<FormItem><FormLabel className="text-xs font-semibold text-sky-600">Nama Produk</FormLabel><FormControl><input {...field} onChange={(e) => { setRestockProductSelection(""); field.onChange(e); }} placeholder="Nama produk" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <FormField control={restockForm.control} name="quantity" render={({ field }) => (<FormItem><FormLabel className="text-xs font-bold text-sky-700">Jumlah Diterima</FormLabel><FormControl><input {...field} type="number" min="1" inputMode="numeric" placeholder="0" className="h-12 w-full rounded-xl border-2 border-sky-300 bg-sky-50/50 px-3 text-center text-xl font-bold text-sky-700 focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   </div>
+                    <button type="submit" className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white shadow-md hover:bg-sky-700"><Plus className="h-5 w-5" /> Tambah ke Keranjang</button>
+                  </div>
+                  <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex items-center justify-between border-b border-sky-50 pb-3"><h3 className="flex items-center gap-2 text-lg font-bold"><ShoppingCart className="h-5 w-5 text-sky-600" /> Keranjang Masuk</h3><span className="rounded-full bg-sky-100 text-sky-700 px-3 py-1 text-xs font-bold">{restockCart.length} barang</span></div>
+                    {restockCart.length === 0 ? (<div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-sky-100 bg-sky-50/50 py-10"><ShoppingCart className="h-10 w-10 text-sky-200 mb-3" /><p className="text-sm font-medium text-sky-600/70">Belum ada barang masuk.</p></div>) : (
+                      <ul className="space-y-3">{restockCart.map((item) => (<li key={item.clientId} className="flex items-center justify-between gap-3 rounded-xl border border-sky-100 p-3 bg-sky-50/30"><div className="min-w-0"><p className="truncate text-sm font-bold">{item.product}</p><p className="mt-0.5 font-mono text-[11px] text-sky-600">{item.barcode}</p></div><div className="flex shrink-0 items-center gap-3"><span className="font-mono text-2xl font-black text-sky-600">+{item.quantity}</span><button type="button" aria-label="Hapus dari keranjang" disabled={isLockingRestock} onClick={() => setRestockCart((prev) => prev.filter((i) => i.clientId !== item.clientId))} className="rounded-lg p-2 text-sky-400 hover:bg-red-50 hover:text-red-500"><Trash2 className="h-5 w-5" /></button></div></li>))}</ul>
+                    )}
                   </div>
                   <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm space-y-4">
                   <FormField control={restockForm.control} name="receivedAt" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Waktu Diterima</FormLabel><FormControl><input {...field} type="datetime-local" className="h-12 w-full rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
                   <FormField control={restockForm.control} name="note" render={({ field }) => (<FormItem><FormLabel className="text-sm font-bold">Catatan (Opsional)</FormLabel><FormControl><textarea {...field} rows={2} maxLength={500} placeholder="Contoh: pengiriman pagi" className="w-full resize-y rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-medium focus:border-sky-500 outline-none" /></FormControl><FormMessage /></FormItem>)} />
-                  <button type="submit" disabled={!activeStore || restockForm.formState.isSubmitting} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-bold text-white shadow-md hover:bg-sky-700 disabled:opacity-50"><PackagePlus className="h-5 w-5" />{isOnline ? "Simpan Barang Masuk" : "Simpan (Offline)"}</button>
+                  <button type="button" onClick={onLockRestock} disabled={!activeStore || restockCart.length === 0 || isLockingRestock} className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-700 px-4 text-base font-bold text-white shadow-lg disabled:opacity-50"><CheckCircle2 className="h-6 w-6" />{isOnline ? "Kunci & Simpan Barang Masuk" : "Simpan (Offline)"}</button>
                   </div>
                 </form>
               </Form>
