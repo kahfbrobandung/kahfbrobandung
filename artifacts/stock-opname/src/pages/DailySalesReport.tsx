@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { Link } from "wouter";
-import { ArrowLeft, TrendingUp, PackageMinus, AlertCircle, Trash2, Info, ChevronDown } from "lucide-react";
+import { ArrowLeft, TrendingUp, PackageMinus, PackagePlus, AlertCircle, Trash2, Info, ChevronDown, Search } from "lucide-react";
 import { useStoreName } from "@/hooks/useStoreName";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/supabase";
@@ -64,8 +64,6 @@ export default function DailySalesReport() {
             .order('id', { ascending: true })
             .range(from, to),
       );
-
-      if (visits.length === 0) return { visits: [], lines: [], restocks: [] };
 
       const lines = await fetchLinesForVisits<LineData>(
         visits.map((v) => v.id),
@@ -174,16 +172,67 @@ export default function DailySalesReport() {
       }));
   }, [report.items]);
 
+  const [tab, setTab] = useState<"sold" | "in">("sold");
+  const [search, setSearch] = useState("");
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const query = search.trim().toLowerCase();
+  const matches = (i: { product: string; barcode: string }) =>
+    !query || i.product.toLowerCase().includes(query) || i.barcode.includes(query);
+
+  // Semua barang masuk pada rentang tanggal, termasuk yang belum diapit dua SO.
+  const incoming = useMemo(() => rawData?.restocks ?? [], [rawData]);
+  const totalIncoming = incoming.reduce((sum, r) => sum + r.quantity, 0);
+
+  const topItem = useMemo(() => {
+    const totals = new Map<string, { product: string; sold: number }>();
+    for (const i of report.items) {
+      const t = totals.get(i.barcode) ?? { product: i.product, sold: 0 };
+      t.sold += i.sold;
+      totals.set(i.barcode, t);
+    }
+    return [...totals.values()].sort((a, b) => b.sold - a.sold)[0];
+  }, [report.items]);
+
+  const soldDays = days
+    .map((d) => {
+      const items = d.items.filter(matches);
+      return { ...d, items, totalSold: items.reduce((sum, i) => sum + i.sold, 0) };
+    })
+    .filter((d) => d.items.length > 0);
+
+  const incomingDays = (() => {
+    const groups = new Map<string, RestockData[]>();
+    for (const r of incoming.filter(matches)) {
+      const key = dayKey(r.received_at);
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
+    return [...groups.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, items]) => ({
+        key,
+        date: items[0].received_at,
+        items: [...items].sort((a, b) => a.product.localeCompare(b.product, "id")),
+        total: items.reduce((sum, i) => sum + i.quantity, 0),
+      }));
+  })();
+
+  const setLastDays = (n: number) => {
+    const today = new Date();
+    const from = new Date();
+    from.setDate(today.getDate() - (n - 1));
+    setDateRange({ from: from.toLocaleDateString("en-CA"), to: today.toLocaleDateString("en-CA") });
+  };
+
   // Ganti toko atau rentang tanggal: kembali menampilkan hari terbaru saja.
   useEffect(() => {
     setVisibleDays(DAYS_FIRST);
-  }, [activeStore, dateRange.from, dateRange.to]);
+  }, [activeStore, dateRange.from, dateRange.to, tab, query]);
 
-  const shownDays = days.slice(0, visibleDays);
-  const hiddenDays = Math.max(days.length - visibleDays, 0);
+  const activeDays = tab === "sold" ? soldDays.length : incomingDays.length;
+  const hiddenDays = Math.max(activeDays - visibleDays, 0);
 
   const handleDelete = async (visitId: string) => {
-    if (!window.confirm("Hapus data kunjungan SO ini? Laporan dan Stok akan dihitung ulang.")) return;
+    if (!window.confirm("Hapus SELURUH kunjungan SO ini (semua barang di dalamnya)? Laporan dan stok akan dihitung ulang.")) return;
     try {
       await supabase.from('stocktake_lines').delete().eq('visit_id', visitId);
       const { error } = await supabase.from('stock_visits').delete().eq('id', visitId);
@@ -205,7 +254,7 @@ export default function DailySalesReport() {
 
   return (
     <div className="min-h-[100dvh] w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center pb-12">
-      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-[max(2.5rem,calc(env(safe-area-inset-top)+1rem))] pb-6 px-6 shadow-lg rounded-b-[2rem] mb-6 sticky top-0 z-20">
+      <header className="w-full max-w-md bg-gradient-to-br from-sky-600 to-blue-700 text-white pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.5rem))] pb-4 px-6 shadow-lg rounded-b-[1.5rem] mb-4 sticky top-0 z-20">
         <div className="flex justify-between items-start mb-2">
           <div>
             <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-sky-100 hover:text-white mb-2 transition-colors">
@@ -217,7 +266,13 @@ export default function DailySalesReport() {
         </div>
       </header>
 
-      <main className="w-full max-w-md px-4 flex-1 flex flex-col gap-6">
+      <main className="w-full max-w-md px-4 flex-1 flex flex-col gap-4">
+        <div className="grid grid-cols-3 gap-2">
+          {([[7, "7 hari"], [30, "30 hari"], [366, "1 tahun"]] as const).map(([n, label]) => (
+            <button key={n} type="button" onClick={() => setLastDays(n)} className="rounded-full border border-sky-200 bg-white py-2 text-xs font-bold text-sky-700 active:bg-sky-100">{label}</button>
+          ))}
+        </div>
+
         <div className="bg-white border border-sky-100 shadow-sm rounded-2xl p-4 flex gap-3">
           <div className="flex-1">
             <label className="text-xs font-semibold text-sky-700 block mb-1">Dari</label>
@@ -240,86 +295,111 @@ export default function DailySalesReport() {
            <div className="h-32 animate-pulse rounded-2xl bg-sky-100" />
         ) : (
           <>
-            <div className="bg-white border border-sky-100 shadow-sm rounded-2xl p-5">
-              <h3 className="font-serif text-lg font-bold mb-4 flex items-center gap-2 text-slate-800">
-                <TrendingUp size={18} className="text-sky-600" /> Ringkasan Seluruh Periode
-              </h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-sky-50 rounded-xl p-3 border border-sky-100">
-                  <p className="text-xs text-sky-600 font-semibold">Total Terjual</p>
-                  <p className="text-2xl font-bold text-sky-700">{report.totalSold} <span className="text-sm font-normal">pcs</span></p>
-                </div>
-                <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
-                  <p className="text-xs text-emerald-600 font-semibold">Total Barang Masuk</p>
-                  <p className="text-2xl font-bold text-emerald-700">{report.totalRestocked} <span className="text-sm font-normal">pcs</span></p>
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
+                <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-sky-700"><TrendingUp size={14} /> Terjual</p>
+                <p className="m-0 mt-1 text-3xl font-bold text-sky-700">{report.totalSold} <span className="text-sm font-normal">pcs</span></p>
               </div>
-            </div>
-
-            {report.skipped > 0 && (
-              <div className="bg-amber-50 border border-amber-200 text-amber-700 rounded-2xl p-4 flex items-start gap-3 text-sm">
-                <Info size={20} className="shrink-0 mt-0.5" />
-                <p>Terdapat {report.skipped} data SO yang <strong>stoknya bertambah</strong> (tidak dihitung sebagai penjualan). Pastikan Anda menginput "Barang Masuk" jika ada kiriman stok baru.</p>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+                <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-amber-700"><PackagePlus size={14} /> Barang Masuk</p>
+                <p className="m-0 mt-1 text-3xl font-bold text-amber-700">{totalIncoming} <span className="text-sm font-normal">pcs</span></p>
               </div>
-            )}
-
-            <div className="bg-white border border-sky-100 shadow-sm rounded-2xl p-5">
-              <h3 className="font-serif text-lg font-bold mb-4 flex items-center gap-2 text-slate-800">
-                <PackageMinus size={18} className="text-sky-600" /> Detail Penjualan
-              </h3>
-              
-              {report.items.length === 0 ? (
-                <div className="text-center py-8 text-sky-600 border border-dashed border-sky-200 rounded-xl bg-sky-50/50">
-                  Belum ada penjualan terdeteksi. <br/>
-                  <span className="text-xs text-slate-500 mt-2 block">Pastikan ada minimal 2 SO untuk produk yang sama dan stok akhir lebih sedikit dari stok awal.</span>
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  {shownDays.map((day) => (
-                    <section key={day.key} aria-label={formatDateIndo(day.date)}>
-                      <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-sky-100 pb-2">
-                        <h4 className="m-0 text-sm font-bold text-slate-800">{formatDateIndo(day.date)}</h4>
-                        <p className="m-0 shrink-0 text-xs font-semibold text-sky-700">
-                          {day.totalSold} pcs · {day.items.length} produk
-                        </p>
-                      </div>
-                      <ul className="m-0 list-none space-y-2 p-0">
-                        {day.items.map((item) => (
-                          <li key={`${item.endVisitId}-${item.barcode}`} className="flex items-center gap-3 rounded-xl border border-sky-100 bg-white p-3">
-                            <div className="min-w-0 flex-1">
-                              <p className="m-0 truncate text-sm font-bold text-slate-800">{item.product}</p>
-                              <p className="m-0 font-mono text-[10px] text-sky-600">{item.barcode}</p>
-                              <p className="m-0 mt-1 text-[11px] text-slate-500">
-                                SO {item.startQty}{item.restock > 0 ? ` + masuk ${item.restock}` : ""} → {item.endQty}
-                              </p>
-                            </div>
-                            <p className="m-0 shrink-0 text-right text-xl font-bold text-sky-600">
-                              {item.sold} <span className="text-xs font-normal">pcs</span>
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item.endVisitId)}
-                              aria-label={`Hapus data SO ${item.product}`}
-                              title="Hapus data SO ini"
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                            ><Trash2 size={15} /></button>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ))}
-                  {hiddenDays > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleDays((n) => n + DAYS_STEP)}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 py-3 text-sm font-bold text-sky-700 transition-colors hover:bg-sky-100"
-                    >
-                      <ChevronDown size={16} /> Lihat lebih banyak ({hiddenDays} hari lagi)
-                    </button>
-                  )}
+              {topItem && (
+                <div className="col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-4 py-3 shadow-sm">
+                  <div className="min-w-0">
+                    <p className="m-0 text-xs font-semibold text-slate-500">Paling laris</p>
+                    <p className="m-0 truncate text-sm font-bold text-slate-800">{topItem.product}</p>
+                  </div>
+                  <p className="m-0 shrink-0 text-lg font-bold text-sky-700">{topItem.sold} pcs</p>
                 </div>
               )}
             </div>
+
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-sky-100 p-1.5">
+              <button type="button" aria-pressed={tab === "sold"} onClick={() => setTab("sold")} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${tab === "sold" ? "bg-white text-sky-700 shadow-sm" : "text-sky-700/60"}`}><PackageMinus size={16} /> Penjualan</button>
+              <button type="button" aria-pressed={tab === "in"} onClick={() => setTab("in")} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${tab === "in" ? "bg-white text-sky-700 shadow-sm" : "text-sky-700/60"}`}><PackagePlus size={16} /> Barang Masuk</button>
+            </div>
+
+            <label className="relative block">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-sky-500" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama produk atau barcode..." aria-label="Cari produk" className="h-12 w-full rounded-xl border border-sky-200 bg-white pl-9 pr-3 text-base outline-none focus:border-sky-500" />
+            </label>
+
+            {tab === "sold" && report.skipped > 0 && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-700 rounded-2xl p-3 flex items-start gap-2 text-xs">
+                <Info size={16} className="shrink-0" />
+                <p className="m-0">{report.skipped} data SO <strong>stoknya bertambah</strong> sehingga tidak dihitung. Pastikan semua kiriman dicatat di Barang Masuk.</p>
+              </div>
+            )}
+
+            {activeDays === 0 && (
+              <div className="rounded-xl border border-dashed border-sky-200 bg-white px-4 py-8 text-center text-sm text-sky-700">
+                {query ? "Produk tidak ditemukan." : tab === "sold" ? "Belum ada penjualan terdeteksi. Perlu minimal 2 SO untuk produk yang sama." : "Belum ada barang masuk pada rentang tanggal ini."}
+              </div>
+            )}
+
+            {tab === "sold" && soldDays.slice(0, visibleDays).map((day) => (
+              <section key={day.key} aria-label={formatDateIndo(day.date)} className="rounded-2xl border border-sky-100 bg-white p-3 shadow-sm">
+                <div className="mb-1 border-b border-sky-100 pb-2">
+                  <h4 className="m-0 text-sm font-bold text-slate-800">{formatDateIndo(day.date)}</h4>
+                  <p className="m-0 text-xs font-semibold text-sky-700">{day.totalSold} pcs terjual · {day.items.length} produk</p>
+                </div>
+                <ul className="m-0 list-none divide-y divide-sky-50 p-0">
+                  {day.items.map((item) => {
+                    const key = `${item.endVisitId}-${item.barcode}`;
+                    const open = openKey === key;
+                    return (
+                      <li key={key}>
+                        <button type="button" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)} className="flex w-full items-center gap-3 py-3 text-left">
+                          <div className="min-w-0 flex-1">
+                            <p className="m-0 text-sm font-bold text-slate-800">{item.product}</p>
+                            {item.restock > 0 && <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">+{item.restock} masuk</span>}
+                          </div>
+                          <p className="m-0 shrink-0 text-lg font-bold text-sky-700">{item.sold} <span className="text-xs font-normal">pcs</span></p>
+                          <ChevronDown size={16} className={`shrink-0 text-sky-400 transition-transform ${open ? "rotate-180" : ""}`} />
+                        </button>
+                        {open && (
+                          <div className="pb-3">
+                            <div className="grid grid-cols-3 gap-2 text-center">
+                              {([["SO awal", item.startQty], ["Masuk", item.restock], ["SO akhir", item.endQty]] as const).map(([label, qty]) => (
+                                <div key={label} className="rounded-lg bg-sky-50 py-2"><p className="m-0 text-[10px] font-semibold text-slate-500">{label}</p><p className="m-0 text-base font-bold text-slate-800">{qty}</p></div>
+                              ))}
+                            </div>
+                            <div className="mt-2 flex items-center justify-between gap-2">
+                              <p className="m-0 font-mono text-[11px] text-sky-600">{item.barcode}</p>
+                              <button type="button" onClick={() => handleDelete(item.endVisitId)} className="flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1.5 text-[11px] font-bold text-red-500"><Trash2 size={13} /> Hapus kunjungan SO</button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+
+            {tab === "in" && incomingDays.slice(0, visibleDays).map((day) => (
+              <section key={day.key} aria-label={formatDateIndo(day.date)} className="rounded-2xl border border-amber-200 bg-white p-3 shadow-sm">
+                <div className="mb-1 border-b border-amber-100 pb-2">
+                  <h4 className="m-0 text-sm font-bold text-slate-800">{formatDateIndo(day.date)}</h4>
+                  <p className="m-0 text-xs font-semibold text-amber-700">{day.total} pcs masuk · {day.items.length} catatan</p>
+                </div>
+                <ul className="m-0 list-none divide-y divide-amber-50 p-0">
+                  {day.items.map((r) => (
+                    <li key={r.id} className="flex items-center gap-3 py-3">
+                      <div className="min-w-0 flex-1"><p className="m-0 text-sm font-bold text-slate-800">{r.product}</p><p className="m-0 font-mono text-[11px] text-slate-500">{r.barcode}</p></div>
+                      <p className="m-0 shrink-0 text-lg font-bold text-amber-700">+{r.quantity}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+
+            {hiddenDays > 0 && (
+              <button type="button" onClick={() => setVisibleDays((n) => n + DAYS_STEP)} className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 py-3 text-sm font-bold text-sky-700">
+                <ChevronDown size={16} /> Lihat lebih banyak ({hiddenDays} hari lagi)
+              </button>
+            )}
           </>
         )}
       </main>
