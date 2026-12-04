@@ -14,13 +14,28 @@ const ITEMS = [
 function useTyping() {
   const [typing, setTyping] = useState(false);
   useEffect(() => {
+    let timer: number | undefined;
     const isField = (el: EventTarget | null) =>
       el instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
-    const onIn = (e: FocusEvent) => setTyping(isField(e.target));
-    const onOut = () => setTyping(false);
+    const onIn = (e: FocusEvent) => {
+      window.clearTimeout(timer);
+      setTyping(isField(e.target));
+    };
+    // iPhone: keyboard butuh waktu untuk turun. Jika menu dimunculkan terlalu cepat,
+    // posisinya bisa tertahan di tengah layar. Tunggu dulu, lalu paksa layar dihitung ulang.
+    const onOut = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const { scrollX, scrollY } = window;
+        window.scrollTo(scrollX, scrollY > 0 ? scrollY - 1 : scrollY + 1);
+        window.scrollTo(scrollX, scrollY);
+        setTyping(false);
+      }, 350);
+    };
     document.addEventListener("focusin", onIn);
     document.addEventListener("focusout", onOut);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("focusin", onIn);
       document.removeEventListener("focusout", onOut);
     };
