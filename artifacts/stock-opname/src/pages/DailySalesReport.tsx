@@ -174,7 +174,6 @@ export default function DailySalesReport() {
 
   const [tab, setTab] = useState<"sold" | "in">("sold");
   const [search, setSearch] = useState("");
-  const [openKey, setOpenKey] = useState<string | null>(null);
   const query = search.trim().toLowerCase();
   const matches = (i: { product: string; barcode: string }) =>
     !query || i.product.toLowerCase().includes(query) || i.barcode.includes(query);
@@ -295,28 +294,26 @@ export default function DailySalesReport() {
            <div className="h-32 animate-pulse rounded-2xl bg-sky-100" />
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
-                <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-sky-700"><TrendingUp size={14} /> Terjual</p>
-                <p className="m-0 mt-1 text-3xl font-bold text-sky-700">{report.totalSold} <span className="text-sm font-normal">pcs</span></p>
-              </div>
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-                <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-amber-700"><PackagePlus size={14} /> Barang Masuk</p>
-                <p className="m-0 mt-1 text-3xl font-bold text-amber-700">{totalIncoming} <span className="text-sm font-normal">pcs</span></p>
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="grid grid-cols-2 divide-x divide-slate-100">
+                <div className="p-4 text-center">
+                  <p className="m-0 text-sm font-semibold text-slate-600">Total Terjual</p>
+                  <p className="m-0 mt-1 text-4xl font-extrabold text-sky-700">{report.totalSold}</p>
+                  <p className="m-0 text-xs text-slate-500">pcs</p>
+                </div>
+                <div className="p-4 text-center">
+                  <p className="m-0 text-sm font-semibold text-slate-600">Barang Masuk</p>
+                  <p className="m-0 mt-1 text-4xl font-extrabold text-amber-600">{totalIncoming}</p>
+                  <p className="m-0 text-xs text-slate-500">pcs</p>
+                </div>
               </div>
               {topItem && (
-                <div className="col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-4 py-3 shadow-sm">
-                  <div className="min-w-0">
-                    <p className="m-0 text-xs font-semibold text-slate-500">Paling laris</p>
-                    <p className="m-0 truncate text-sm font-bold text-slate-800">{topItem.product}</p>
-                  </div>
-                  <p className="m-0 shrink-0 text-lg font-bold text-sky-700">{topItem.sold} pcs</p>
-                </div>
+                <p className="m-0 border-t border-slate-100 bg-slate-50 px-4 py-3 text-sm text-slate-600">Paling laris: <strong className="text-slate-900">{topItem.product}</strong> ({topItem.sold} pcs)</p>
               )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-sky-100 p-1.5">
-              <button type="button" aria-pressed={tab === "sold"} onClick={() => setTab("sold")} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${tab === "sold" ? "bg-white text-sky-700 shadow-sm" : "text-sky-700/60"}`}><PackageMinus size={16} /> Penjualan</button>
+              <button type="button" aria-pressed={tab === "sold"} onClick={() => setTab("sold")} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${tab === "sold" ? "bg-white text-sky-700 shadow-sm" : "text-sky-700/60"}`}><PackageMinus size={16} /> Terjual</button>
               <button type="button" aria-pressed={tab === "in"} onClick={() => setTab("in")} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${tab === "in" ? "bg-white text-sky-700 shadow-sm" : "text-sky-700/60"}`}><PackagePlus size={16} /> Barang Masuk</button>
             </div>
 
@@ -339,42 +336,33 @@ export default function DailySalesReport() {
             )}
 
             {tab === "sold" && soldDays.slice(0, visibleDays).map((day) => (
-              <section key={day.key} aria-label={formatDateIndo(day.date)} className="rounded-2xl border border-sky-100 bg-white p-3 shadow-sm">
-                <div className="mb-1 border-b border-sky-100 pb-2">
-                  <h4 className="m-0 text-sm font-bold text-slate-800">{formatDateIndo(day.date)}</h4>
-                  <p className="m-0 text-xs font-semibold text-sky-700">{day.totalSold} pcs terjual · {day.items.length} produk</p>
+              <section key={day.key} aria-label={formatDateIndo(day.date)} className="space-y-3">
+                <div className="px-1">
+                  <h4 className="m-0 text-base font-bold text-slate-900">{formatDateIndo(day.date)}</h4>
+                  <p className="m-0 text-sm text-slate-600">{day.totalSold} pcs terjual dari {day.items.length} produk</p>
                 </div>
-                <ul className="m-0 list-none divide-y divide-sky-50 p-0">
-                  {day.items.map((item) => {
-                    const key = `${item.endVisitId}-${item.barcode}`;
-                    const open = openKey === key;
-                    return (
-                      <li key={key}>
-                        <button type="button" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)} className="flex w-full items-center gap-3 py-3 text-left">
-                          <div className="min-w-0 flex-1">
-                            <p className="m-0 text-sm font-bold text-slate-800">{item.product}</p>
-                            {item.restock > 0 && <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">+{item.restock} masuk</span>}
-                          </div>
-                          <p className="m-0 shrink-0 text-lg font-bold text-sky-700">{item.sold} <span className="text-xs font-normal">pcs</span></p>
-                          <ChevronDown size={16} className={`shrink-0 text-sky-400 transition-transform ${open ? "rotate-180" : ""}`} />
-                        </button>
-                        {open && (
-                          <div className="pb-3">
-                            <div className="grid grid-cols-3 gap-2 text-center">
-                              {([["SO awal", item.startQty], ["Masuk", item.restock], ["SO akhir", item.endQty]] as const).map(([label, qty]) => (
-                                <div key={label} className="rounded-lg bg-sky-50 py-2"><p className="m-0 text-[10px] font-semibold text-slate-500">{label}</p><p className="m-0 text-base font-bold text-slate-800">{qty}</p></div>
-                              ))}
-                            </div>
-                            <div className="mt-2 flex items-center justify-between gap-2">
-                              <p className="m-0 font-mono text-[11px] text-sky-600">{item.barcode}</p>
-                              <button type="button" onClick={() => handleDelete(item.endVisitId)} className="flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1.5 text-[11px] font-bold text-red-500"><Trash2 size={13} /> Hapus kunjungan SO</button>
-                            </div>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                {day.items.map((item) => (
+                  <article key={`${item.endVisitId}-${item.barcode}`} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="m-0 text-base font-bold leading-snug text-slate-900">{item.product}</p>
+                        <p className="m-0 mt-0.5 font-mono text-xs text-slate-500">{item.barcode}</p>
+                      </div>
+                      <div className="shrink-0 rounded-xl bg-sky-600 px-3 py-1.5 text-center text-white">
+                        <p className="m-0 text-[10px] font-semibold">Terjual</p>
+                        <p className="m-0 text-2xl font-extrabold leading-tight">{item.sold}</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200 rounded-xl bg-slate-50 py-2 text-center">
+                      <div><p className="m-0 text-[11px] text-slate-500">Stok awal</p><p className="m-0 text-lg font-bold text-slate-800">{item.startQty}</p></div>
+                      <div><p className="m-0 text-[11px] text-slate-500">Barang masuk</p><p className={`m-0 text-lg font-bold ${item.restock > 0 ? "text-amber-600" : "text-slate-400"}`}>{item.restock > 0 ? `+${item.restock}` : "0"}</p></div>
+                      <div><p className="m-0 text-[11px] text-slate-500">Stok akhir</p><p className="m-0 text-lg font-bold text-slate-800">{item.endQty}</p></div>
+                    </div>
+                    <div className="mt-2 flex justify-end">
+                      <button type="button" onClick={() => handleDelete(item.endVisitId)} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-red-500"><Trash2 size={13} /> Hapus kunjungan SO</button>
+                    </div>
+                  </article>
+                ))}
               </section>
             ))}
 
