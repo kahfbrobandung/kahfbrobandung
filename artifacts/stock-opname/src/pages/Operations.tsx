@@ -18,7 +18,8 @@ const OFFLINE_QUEUE_KEY = "erlangga_offline_queue";
 const visitCartItemSchema = z.object({
   barcode: z.string().trim().min(1, "Barcode wajib diisi."),
   product: z.string().trim().min(1, "Nama produk wajib diisi."),
-  quantity: z.string().regex(/^[1-9]\d*$/, "Jumlah minimal 1."),
+  // 0 diperbolehkan: stok yang habis harus bisa dicatat agar penjualan terhitung benar.
+  quantity: z.string().regex(/^(0|[1-9]\d*)$/, "Isi jumlah dengan angka bulat (boleh 0)."),
 });
 
 const visitFormSchema = z.object({
@@ -108,7 +109,7 @@ export default function Operations() {
       if (Array.isArray(raw)) {
         restored = raw.filter((i: any) =>
           i && typeof i.barcode === "string" && typeof i.product === "string" &&
-          Number.isFinite(i.quantity) && i.quantity > 0
+          Number.isFinite(i.quantity) && i.quantity >= 0
         );
       }
     } catch { restored = []; }
@@ -362,7 +363,7 @@ export default function Operations() {
       return [...prev, { barcode, product: productName, quantity: qty }];
     });
     visitCartForm.reset({ barcode: "", product: "", quantity: "" }); setVisitProductSelection(""); setVisitSearchQuery("");
-    toast({ title: "Masuk Keranjang", description: `+${qty} unit ${productName}` });
+    toast({ title: "Masuk Keranjang", description: qty === 0 ? `Stok ${productName} dicatat 0 (habis)` : `+${qty} unit ${productName}` });
   });
 
   const onSaveVisit = visitForm.handleSubmit(async (values) => {
